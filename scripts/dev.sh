@@ -72,7 +72,7 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 echo "======================================================"
-echo "  ManimStage v2.1 Local Dev Server"
+echo "  ManimStage v2.2 Local Dev Server"
 echo "  Frontend : http://127.0.0.1:${FRONTEND_PORT}"
 echo "  Backend  : http://127.0.0.1:${BACKEND_PORT}"
 echo "  API Docs : http://127.0.0.1:${BACKEND_PORT}/docs"

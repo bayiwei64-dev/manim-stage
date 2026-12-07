@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for Manim Studio backend."""
+"""Pydantic v2 schemas for ManimStage backend."""
 
 from app.models.env import EnvCheckResponse, EnvToolsMap, ToolCheckResult
 from app.models.error import ErrorCategory, RenderError

@@ -103,7 +103,7 @@ export const geometryBasicsTemplate: TemplateDescriptor = {
           mode: "next_to",
           targetId: "rect_1",
           direction: "DOWN",
-          buff: 0.45,
+          buff: 0.55,
         },
         style: { color: "#FACC15", opacity: 1 },
         props: {
@@ -245,7 +245,7 @@ export const geometryBasicsTemplate: TemplateDescriptor = {
         id: "step_7",
         kind: "wait",
         label: "定格收尾",
-        duration: 1.0,
+        duration: 1.4,
       },
     ],
   },

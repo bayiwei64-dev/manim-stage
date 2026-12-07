@@ -34,6 +34,8 @@ partial_movie_files/
 *.mov
 *.webm
 *.gif
+!docs/assets/*.gif
+!docs/assets/*.png
 
 # Environment & secrets
 .env

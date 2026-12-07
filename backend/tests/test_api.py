@@ -22,7 +22,7 @@ def test_health_docs_and_cors(tmp_path: Path) -> None:
     with TestClient(app) as client:
         res = client.get("/api/health")
         assert res.status_code == 200
-        assert res.json() == {"ok": True, "version": "2.1.0", "name": "ManimStage"}
+        assert res.json() == {"ok": True, "version": "2.2.0", "name": "ManimStage"}
 
         docs_redirect = client.get("/docs", follow_redirects=False)
         assert docs_redirect.status_code in (302, 307)

@@ -232,7 +232,7 @@ export const pythagoreanProofTemplate: TemplateDescriptor = {
         id: "step_8",
         kind: "wait",
         label: "结束停顿",
-        duration: 1.0,
+        duration: 1.4,
       },
     ],
   },

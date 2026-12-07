@@ -129,7 +129,7 @@ if (-not $NoReload) {
 }
 
 Write-Host '======================================================' -ForegroundColor Cyan
-Write-Host '  ManimStage v2.1 Local Dev Server' -ForegroundColor Cyan
+Write-Host '  ManimStage v2.2 Local Dev Server' -ForegroundColor Cyan
 Write-Host "  Frontend : http://127.0.0.1:$FrontendPort" -ForegroundColor Green
 Write-Host "  Backend  : http://127.0.0.1:$BackendPort" -ForegroundColor Green
 Write-Host "  API Docs : http://127.0.0.1:$BackendPort/docs" -ForegroundColor Green

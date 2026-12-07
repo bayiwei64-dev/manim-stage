@@ -1,1 +1,1 @@
-"""Core backend services for Manim Studio."""
+"""Core backend services for ManimStage."""

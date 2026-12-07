@@ -1,0 +1,2 @@
+# Require structured issue forms for bug reports and feature requests.
+blank_issues_enabled: false

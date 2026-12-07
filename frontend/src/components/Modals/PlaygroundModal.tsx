@@ -225,7 +225,7 @@ export const PlaygroundModal: React.FC<PlaygroundModalProps> = ({
             </button>
           ) : (
             <span className="text-[11px] text-slate-500">
-              ManimStage v2.1 · Online Playground
+              ManimStage v2.2 · Online Playground
             </span>
           )}
 

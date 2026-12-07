@@ -1,0 +1,80 @@
+name: Bug Report
+description: Report a bug in ManimStage (visual workbench, codegen, or local render backend)
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue! Please include your environment details from **Env Doctor** so we can reproduce it quickly.
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows 11 / 10
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (Ubuntu / Debian)
+        - Linux (Other)
+    validations:
+      required: true
+
+  - type: input
+    id: python_version
+    attributes:
+      label: Python Version
+      placeholder: "e.g. 3.12.6 (Python 3.11+ required)"
+    validations:
+      required: true
+
+  - type: input
+    id: manim_version
+    attributes:
+      label: Manim Community Edition Version
+      description: "Note: ManimStage targets Manim Community Edition (v0.18–v0.22), not manimgl."
+      placeholder: "e.g. 0.22.1 (or N/A if Online Playground)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: latex_status
+    attributes:
+      label: Is LaTeX (pdflatex + dvisvgm) installed?
+      options:
+        - Yes (TeX Live)
+        - Yes (MiKTeX)
+        - Yes (MacTeX / BasicTeX)
+        - No (Basic no-LaTeX mode)
+        - N/A (Online Playground)
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Tell us step-by-step how to trigger the issue.
+      placeholder: |
+        1. Load template '...'
+        2. Edit object / timeline step '...'
+        3. Click Render / Export '...'
+        4. Observe error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Actual Behavior
+      placeholder: Describe what you expected to happen and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Env Doctor Output / Error Logs / Exported .py or .json
+      description: Paste any relevant error banner details, backend logs, or minimal scene snippet.
+      render: text

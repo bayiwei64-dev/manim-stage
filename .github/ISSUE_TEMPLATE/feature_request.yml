@@ -1,0 +1,52 @@
+name: Feature Request
+description: Suggest a new 2D Manim CE block, animation, template, or UX improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        We welcome ideas that keep **ManimStage** clean, deterministic, and beginner-friendly!
+
+        **v2 Scope Reminder (Intentional Non-Goals):**
+        - ManimStage focuses on **2D Manim Community Edition** scenes with clean, readable `.py` output and zero lock-in.
+        - **Out of scope for v2**: 3D cameras/surfaces, AI prompt-to-code generation, and voiceover/TTS/multi-track NLE video editing.
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      options:
+        - New 2D Manim Object Block (Registry)
+        - New Animation Type (Registry)
+        - Built-in Teaching Template
+        - Interactive Canvas / Timeline UX
+        - Export / Local Backend / CLI
+        - Documentation / Localization
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Teaching or Authoring Use Case
+      description: What math or science concept are you trying to animate?
+      placeholder: Describe the workflow or animation you want to build.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design & Expected Manim CE Python Output
+      description: Show the ideal clean Manim CE `.py` snippet this feature should generate (if applicable).
+      render: python
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Contribution Interest
+      options:
+        - label: I would like to submit a PR for this feature (see docs/contributing-a-node.md)

@@ -17,7 +17,7 @@ from app.config import WorkDirs, build_subprocess_env, ensure_work_dirs
 from app.i18n import DEFAULT_LANG, Lang, tr
 from app.models.env import EnvCheckResponse, EnvToolsMap, ToolCheckResult, ToolStatus
 
-_MANIM_PROBE_PREFIX = "MANIM_STUDIO_PROBE::"
+_MANIM_PROBE_PREFIX = "MANIM_STAGE_PROBE::"
 _MANIM_PROBE_CODE = (
     "import json\n"
     "res = {'manim': None, 'file': None, 'cairo': False, 'manimpango': False, 'errors': []}\n"
@@ -37,7 +37,7 @@ _MANIM_PROBE_CODE = (
     "    res['manimpango'] = True\n"
     "except Exception as exc:\n"
     "    res['errors'].append(f'manimpango: {exc}')\n"
-    "print('MANIM_STUDIO_PROBE::' + json.dumps(res, ensure_ascii=False))\n"
+    "print('MANIM_STAGE_PROBE::' + json.dumps(res, ensure_ascii=False))\n"
 )
 
 

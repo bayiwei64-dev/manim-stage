@@ -32,7 +32,7 @@ def _make_probe_stub(
         if len(cmd) >= 2 and cmd[1] == "-c":
             if manim_payload is None:
                 return 1, "", "ModuleNotFoundError: No module named 'manim'"
-            return 0, "MANIM_STUDIO_PROBE::" + json.dumps(manim_payload), ""
+            return 0, "MANIM_STAGE_PROBE::" + json.dumps(manim_payload), ""
         if "ffmpeg" in exe:
             if ffmpeg_ok:
                 return 0, "ffmpeg version 7.1-full_build-www.gyan.dev Copyright (c) 2000-2024", ""

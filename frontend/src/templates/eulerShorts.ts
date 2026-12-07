@@ -31,7 +31,7 @@ export const eulerShortsTemplate: TemplateDescriptor = {
         style: { color: "#FFFFFF", opacity: 1 },
         props: {
           content: "欧拉公式之美",
-          fontSize: 34,
+          fontSize: 30,
           weight: "BOLD",
         },
       },
@@ -302,7 +302,7 @@ export const eulerShortsTemplate: TemplateDescriptor = {
         id: "step_8",
         kind: "wait",
         label: "结尾定格",
-        duration: 1.0,
+        duration: 1.4,
       },
     ],
   },

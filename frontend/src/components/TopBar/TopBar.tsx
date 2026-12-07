@@ -272,7 +272,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               {t("brandTitle")}
             </span>
             <span className="hidden xl:inline-block text-[10px] font-mono font-medium px-1.5 py-0.2 rounded bg-sky-500/15 text-sky-300 border border-sky-400/25">
-              v2.1
+              v2.2
             </span>
           </div>
         </div>

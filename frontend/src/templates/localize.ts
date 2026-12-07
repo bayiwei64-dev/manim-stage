@@ -87,12 +87,12 @@ const ENGLISH_OVERLAYS: Record<string, EnglishTemplateOverlay> = {
     },
   },
   "calculus-dynamic": {
-    title: "Dynamic Area & Tangent (ValueTracker)",
+    title: "Calculus Tangent & Area Sweep",
     description:
-      "3Blue1Brown-style live mathematical linkage: ValueTracker drives sweeping integral area, sliding curve dot, and screen-space tangent with zero LaTeX.",
+      "Flagship 3Blue1Brown-style mathematical linkage: ValueTracker drives sweeping definite-integral area, sliding curve dot, and screen-space tangent with zero LaTeX.",
     category: "Graphs",
     tags: ["No LaTeX", "ValueTracker", "Calculus", "3B1B"],
-    metaTitle: "Dynamic Area & Tangent (ValueTracker)",
+    metaTitle: "Calculus Tangent & Area Sweep",
     metaDescription:
       "Live sweeping definite integral area and sliding tangent via ValueTracker + always_redraw",
     objectNames: {
@@ -106,14 +106,14 @@ const ENGLISH_OVERLAYS: Record<string, EnglishTemplateOverlay> = {
       tan_dyn: "Dynamic Tangent",
     },
     textContents: {
-      title_1: "Calculus: Dynamic Area & Tangent",
+      title_1: "Calculus Tangent & Area Sweep",
       subtitle_1: "ValueTracker + always_redraw Live Linkage",
     },
     stepLabels: {
       step_1: "Enter title & axes",
       step_2: "Plot curve 0.35x^2 - 1",
       step_3: "Show linked area, dot & tangent",
-      step_4: "Sweep t from -2 to 2.2",
+      step_4: "Sweep t from -2 to 2.65",
       step_5: "Observe right slope & area",
       step_6: "Sweep t back to 0.8",
       step_7: "Final hold",
@@ -281,7 +281,7 @@ const ENGLISH_OVERLAYS: Record<string, EnglishTemplateOverlay> = {
       caption_pi: "Bottom Caption",
     },
     textContents: {
-      title_1: "Beauty of Euler's Formula",
+      title_1: "Euler's Formula",
       subtitle_1: "Unit Circle on Complex Plane",
       caption_pi: "At theta = pi, we land on -1",
     },

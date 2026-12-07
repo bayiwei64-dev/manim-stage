@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Literal
 
 APP_NAME = "ManimStage"
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.2.0"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 

@@ -1,1 +1,1 @@
-"""Backend unit and integration tests for Manim Studio."""
+"""Backend unit and integration tests for ManimStage."""

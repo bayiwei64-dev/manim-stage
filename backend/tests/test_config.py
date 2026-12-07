@@ -64,7 +64,7 @@ def test_ensure_work_dirs_creates_subdirectories(tmp_path: Path) -> None:
 
 def test_quality_presets_match_spec() -> None:
     assert config.APP_NAME == "ManimStage"
-    assert config.APP_VERSION == "2.1.0"
+    assert config.APP_VERSION == "2.2.0"
 
     assert config.QUALITY_PRESETS["draft"].resolution == "640,360"
     assert config.QUALITY_PRESETS["draft"].fps == 12

@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:manim-stage:scene:v1",
   "title": "ManimStage SceneDocument v1.0",
-  "description": "Data-driven Intermediate Representation (IR) for ManimStage 2.1.0 visual animations. Compiles deterministically to standalone Manim Community Edition Python scripts.",
+  "description": "Data-driven Intermediate Representation (IR) for ManimStage 2.2.0 visual animations. Compiles deterministically to standalone Manim Community Edition Python scripts.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "meta", "settings", "objects", "timeline"],

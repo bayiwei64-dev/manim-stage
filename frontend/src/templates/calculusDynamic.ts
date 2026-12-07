@@ -2,9 +2,9 @@ import type { TemplateDescriptor } from "../core/ir/types";
 
 export const calculusDynamicTemplate: TemplateDescriptor = {
   id: "calculus-dynamic",
-  title: "微积分动态面积与切线（3B1B 联动）",
+  title: "微积分动点切线与面积扫描",
   description:
-    "3Blue1Brown 招牌数学联动演示：用 ValueTracker 实时驱动定积分面积扫过、曲线滑动点与屏幕空间精准切线，全程免 LaTeX。",
+    "3Blue1Brown 风格核心旗舰模板：用 ValueTracker + always_redraw 实时驱动定积分面积扫描、曲线动点与屏幕空间精准切线，全程免 LaTeX。",
   category: "函数图像",
   tags: ["免 LaTeX", "ValueTracker", "微积分", "3B1B 联动"],
   requiresLatex: false,
@@ -12,9 +12,9 @@ export const calculusDynamicTemplate: TemplateDescriptor = {
     schemaVersion: "1.0",
     meta: {
       id: "scene-calculus-dynamic",
-      title: "微积分动态面积与切线（3B1B 联动）",
+      title: "微积分动点切线与面积扫描",
       description:
-        "使用 ValueTracker 与 always_redraw 实时联动演示积分面积扫过与动态切线",
+        "使用 ValueTracker 与 always_redraw 实时联动演示积分面积扫描与动态切线",
     },
     settings: {
       sceneClassName: "CalculusDynamicScene",
@@ -31,7 +31,7 @@ export const calculusDynamicTemplate: TemplateDescriptor = {
         placement: { mode: "edge", edge: "UP", buff: 0.4 },
         style: { color: "#FFFFFF", opacity: 1 },
         props: {
-          content: "微积分：动态面积与滑动切线",
+          content: "微积分：动点切线与面积扫描",
           fontSize: 36,
           weight: "BOLD",
         },
@@ -106,9 +106,9 @@ export const calculusDynamicTemplate: TemplateDescriptor = {
           axesId: "axes_1",
           functionPlotId: "curve_1",
           xMin: -2,
-          xMax: 2.2,
+          xMax: 2.65,
           trackerId: "tracker_t",
-          opacity: 0.35,
+          opacity: 0.42,
         },
       },
       {
@@ -227,7 +227,7 @@ export const calculusDynamicTemplate: TemplateDescriptor = {
       {
         id: "step_4",
         kind: "play",
-        label: "参数 t 从 -2 扫过至 2.2",
+        label: "参数 t 从 -2 扫过至 2.65",
         actions: [
           {
             id: "act_8",
@@ -235,7 +235,7 @@ export const calculusDynamicTemplate: TemplateDescriptor = {
             type: "set_value",
             runTime: 2.6,
             easing: "smooth",
-            params: { targetValue: 2.2 },
+            params: { targetValue: 2.65 },
           },
         ],
       },
@@ -264,7 +264,7 @@ export const calculusDynamicTemplate: TemplateDescriptor = {
         id: "step_7",
         kind: "wait",
         label: "结尾定格",
-        duration: 0.8,
+        duration: 1.5,
       },
     ],
   },

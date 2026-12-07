@@ -1,73 +1,125 @@
-# Contributing to ManimStage / 参与贡献指南
+# Contributing to ManimStage
 
-Thank you for your interest in **ManimStage** (`2.1.0`)! Contributions of new Manim Registry nodes, teaching templates, UX improvements, translations, and backend enhancements are all warmly welcome.
+Thank you for considering contributing to **ManimStage** (`v2.2.0`). Bug reports, new Manim CE Registry nodes, teaching templates, test improvements, and documentation fixes are all welcome.
 
 ---
 
-## 1. Development Environment / 开发环境准备
+## 1. Scope Check Before Opening a Large PR
 
-Make sure you have:
+ManimStage focuses strictly on **2D Manim Community Edition (`v0.18–v0.22`)** visual composition and clean `.py` generation. Before investing time in a major feature, please note our intentional **Non-Goals**:
 
-- **Python 3.11+** (`requires-python >= 3.11`) with `venv`/`pip` (or `uv`)
-- **Node.js 18+** & `npm`
-- **FFmpeg** (required for local Manim MP4 / WebM / GIF rendering tests)
-- **LaTeX** (optional — needed for `MathTex` and tick-number rendering)
+- No 3D scenes, 3D cameras, or `ThreeDScene` / OpenGL (`manimgl`) pipelines
+- No built-in AI / LLM prompt-to-Manim generation
+- No voiceover, TTS, or multi-track NLE video editing
+
+If you are unsure whether a proposal fits, open a Feature Request issue first to align on design.
+
+---
+
+## 2. Development Setup
+
+### Prerequisites
+
+- **Python 3.11+** (`requires-python >= 3.11`)
+- **Node.js 20+ (LTS)** & `npm`
+- **FFmpeg** (required for local MP4, WebM, and GIF rendering tests)
+- **LaTeX** (optional — required only for `MathTex` and LaTeX tick-number rendering; e.g., TeX Live, MiKTeX, or MacTeX)
+
+### Install Dependencies
 
 ```bash
-# Backend setup
+# 1. Backend (using standard venv + pip)
 cd backend
 python -m venv .venv
-# Windows: .\.venv\Scripts\Activate.ps1  |  macOS/Linux: source .venv/bin/activate
+# Windows PowerShell: .\.venv\Scripts\Activate.ps1
+# macOS / Linux:      source .venv/bin/activate
 pip install -e ".[dev]"
 
-# Frontend setup
+# Or with uv (faster):
+# uv venv --python 3.12 .venv
+# uv pip install --python .venv/bin/python -e ".[dev]"
+
+# 2. Frontend
 cd ../frontend
 npm install
 ```
 
----
+### Run Locally
 
-## 2. Architecture Boundaries / 架构边界与规范
-
-1. **Pure TypeScript Core Engine (`frontend/src/core/`)**:
-   - Keep `core/` 100% free of React, DOM, and browser APIs so IR, Registry, Validator, Sanitizer, and Compiler run cleanly in Node/Vitest.
-   - Generated `.py` must remain clean PEP8 Manim CE code (**never** inject `# @node:` marker comments into Python output — use out-of-band `CompileResult.sourceMap`).
-   - All user math expressions must flow through `sanitizeMathExpression` (recursive-descent AST validator, zero `eval`).
-   - Every new Registry descriptor, inspector field, and diagnostic must provide both Chinese and English labels (`displayNameEn`, `labelEn`, `messageEn`, etc.).
-2. **Registry Pattern Extensibility**:
-   - Follow [docs/contributing-a-node.md](docs/contributing-a-node.md) to add new Manim objects or animations via descriptors rather than hardcoding `if (obj.type === ...)` branches in UI or compiler code.
-3. **Local Security & Cross-Platform Safety**:
-   - Keep backend rendering strictly inside a pure-ASCII isolated directory (`MANIM_STAGE_WORKDIR`) so non-ASCII repository paths never break `pdflatex` / `dvisvgm`.
-   - Preserve Host allowlist and `X-ManimStage-Client` write-API CSRF protections on `127.0.0.1:8765`.
-   - Avoid Windows/macOS-only font assumptions; ensure English (`lang === "en"`) templates stay pure ASCII.
+- **Hot-reload dev servers (Frontend `:5173` + Backend `:8765`)**:
+  - Windows: double-click `start.bat` or run `.\scripts\dev.ps1`
+  - macOS / Linux: `chmod +x ./scripts/dev.sh && ./scripts/dev.sh`
+- **Single-port CLI (`:8765` serving built `frontend/dist`)**:
+  ```bash
+  cd frontend && npm run build
+  cd ../backend && manim-stage
+  ```
 
 ---
 
-## 3. Pre-PR Verification Checklist / 提交前自检
+## 3. Running Tests & Verification Checks
+
+Run these checks locally before opening a PR (these mirror `.github/workflows/ci.yml`):
 
 ```bash
-# 1. Frontend unit tests, standard build, and Online Playground build
+# Frontend: Vitest unit & template suite, TypeScript typecheck, standard build, Playground build
 cd frontend
 npm test
+npx tsc --noEmit
 npm run build
 VITE_PLAYGROUND_MODE=true npm run build
 
-# 2. Backend unit & live Manim integration tests
+# Backend: fast unit & security tests (does not require Manim/LaTeX)
 cd ../backend
-pytest tests -v
-```
+pytest tests --ignore=tests/test_integration_manim.py -v
 
-If you modify Scene IR v1.0 fields, update all four in lockstep:
-- `frontend/src/core/ir/types.ts`
-- `frontend/src/core/ir/schema.ts`
-- `schema/scene.v1.schema.json`
-- `examples/templates/*.json` (and `frontend/src/templates/localize.ts` for any template edits)
+# Backend: full suite including live Manim CE rendering tests (requires local Manim + FFmpeg)
+pytest tests -v
+
+# Optional Python lint check
+ruff check app tests
+```
 
 ---
 
-## 4. Contributing a Teaching Template / 贡献教学模板
+## 4. Architecture & Coding Conventions
 
-1. Export your scene from ManimStage as a `.manim-stage.json` file;
-2. Save it to `examples/templates/<your-template-id>.json`, register it in `frontend/src/templates/`, and add its pure-ASCII English overlay in `frontend/src/templates/localize.ts`;
-3. Run `cd frontend && npm test` (`templates.test.ts` automatically validates Zod schema, zero-error/zero-warning compilation, JSON sync, and pure-ASCII English output);
-4. Open a PR with a brief description or demo GIF!
+1. **Pure TypeScript Core Engine (`frontend/src/core/`)**
+   - Keep `core/` completely free of React, DOM, and browser APIs so IR schemas, Registry descriptors, validator, expression sanitizer, and compiler run identically in Node/Vitest and the browser.
+   - Keep generated `.py` clean, readable, PEP8-compliant Manim CE code. **Never** inject marker comments (such as `# @node:...`) into Python output—map objects and timeline steps out-of-band via `CompileResult.sourceMap`.
+   - Route every user-authored math expression through `sanitizeMathExpression` (`frontend/src/core/codegen/exprSanitizer.ts`).
+2. **Registry-Driven Extensibility**
+   - Add new Manim Mobjects and animations through descriptors in `frontend/src/core/registry/` instead of scattering `if (obj.type === ...)` branches across the Inspector or Compiler.
+   - Follow [docs/contributing-a-node.md](docs/contributing-a-node.md) for a complete end-to-end walkthrough.
+3. **Bilingual Metadata (`EN / 中文`)**
+   - Every new Registry descriptor, inspector field, and validator diagnostic must include both Chinese and English strings (`displayName` / `displayNameEn`, `label` / `labelEn`, `message` / `messageEn`).
+   - English template overlays (`frontend/src/templates/localize.ts`) must remain pure ASCII so they render cleanly on systems without CJK fonts.
+4. **Local Security & Cross-Platform Path Safety**
+   - Preserve `HostAllowlistMiddleware` and `WriteApiGuardMiddleware` (`backend/app/security.py`) on `127.0.0.1`. See [SECURITY.md](SECURITY.md) for the security model.
+   - Keep all temporary render files and caches inside the pure-ASCII `MANIM_STAGE_WORKDIR` so non-ASCII checkout paths never break `pdflatex` or `dvisvgm`.
+5. **Scene IR v1.0 Lockstep Updates**
+   - If you add or modify fields in Scene IR v1.0, update all four in the same PR:
+     - `frontend/src/core/ir/types.ts`
+     - `frontend/src/core/ir/schema.ts`
+     - `schema/scene.v1.schema.json`
+     - `examples/templates/*.json` (and `frontend/src/templates/localize.ts` if templates change)
+
+---
+
+## 5. Contributing a Teaching Template
+
+1. Build your scene in ManimStage and export it as `.manim-stage.json`.
+2. Add the scene under `frontend/src/templates/`, mirror the exported JSON in `examples/templates/<template-id>.json`, and add its pure-ASCII English overlay in `frontend/src/templates/localize.ts`.
+3. Run `cd frontend && npm test` — `tests/templates.test.ts` automatically validates Zod schema compliance, zero-error/zero-warning compilation, JSON sync, and pure-ASCII English output.
+4. Render the template locally with Manim CE and inspect key frames to verify there are no text overlaps or frame clipping.
+
+---
+
+## 6. Pull Request Checklist
+
+- [ ] Scope matches ManimStage v2 (2D Manim CE `v0.18–v0.22`)
+- [ ] `cd frontend && npm test && npx tsc --noEmit && npm run build && VITE_PLAYGROUND_MODE=true npm run build` passes with zero errors
+- [ ] `cd backend && pytest tests -v` (or CI unit subset when Manim is unavailable) passes
+- [ ] Bilingual `EN / 中文` labels are provided for any new UI, Registry, or diagnostic strings
+- [ ] Scene IR schema and example JSON files are updated in lockstep if IR fields changed
+- [ ] No leftover temporary render artifacts, cache files, or debug logs in `git status`
