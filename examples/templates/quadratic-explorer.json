@@ -1,0 +1,249 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "scene-quadratic-explorer",
+    "title": "二次函数图像分析（免 LaTeX）",
+    "description": "免 LaTeX 二次函数参数变化可视化教学模板"
+  },
+  "settings": {
+    "sceneClassName": "QuadraticExplorerScene",
+    "backgroundColor": "#0F172A",
+    "aspectRatio": "16:9",
+    "defaultFont": ""
+  },
+  "objects": [
+    {
+      "id": "title_1",
+      "name": "主标题",
+      "varName": "title",
+      "type": "text",
+      "placement": { "mode": "edge", "edge": "UP", "buff": 0.45 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "二次函数图像对比：开口与上下平移",
+        "fontSize": 36,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "axes_1",
+      "name": "坐标系",
+      "varName": "axes_1",
+      "type": "axes",
+      "placement": { "mode": "coordinates", "x": -1.1, "y": -0.35 },
+      "style": { "color": "#94A3B8", "opacity": 1 },
+      "props": {
+        "xRange": [-3.5, 3.5, 1],
+        "yRange": [-2, 5, 1],
+        "xLength": 7.2,
+        "yLength": 4.5,
+        "tips": true,
+        "includeNumbers": false
+      }
+    },
+    {
+      "id": "plot_base",
+      "name": "基准曲线 x²",
+      "varName": "plot_base",
+      "type": "function_plot",
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "axesId": "axes_1",
+        "expression": "x**2",
+        "xRange": [-2.2, 2.2],
+        "strokeWidth": 4.5
+      }
+    },
+    {
+      "id": "plot_shifted",
+      "name": "变换曲线 0.5x² - 1",
+      "varName": "plot_shifted",
+      "type": "function_plot",
+      "style": { "color": "#FB923C", "opacity": 1 },
+      "props": {
+        "axesId": "axes_1",
+        "expression": "0.5*x**2 - 1",
+        "xRange": [-3.2, 3.2],
+        "strokeWidth": 4.5
+      }
+    },
+    {
+      "id": "legend_1",
+      "name": "图例：基准函数",
+      "varName": "legend_base",
+      "type": "text",
+      "placement": { "mode": "coordinates", "x": 4.35, "y": 1.3 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "content": "y = x²",
+        "fontSize": 30,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "legend_2",
+      "name": "图例：变换函数",
+      "varName": "legend_shifted",
+      "type": "text",
+      "placement": {
+        "mode": "next_to",
+        "targetId": "legend_1",
+        "direction": "DOWN",
+        "buff": 0.45
+      },
+      "style": { "color": "#FB923C", "opacity": 1 },
+      "props": {
+        "content": "y = 0.5x² - 1",
+        "fontSize": 30,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "note_vertex",
+      "name": "顶点说明文字",
+      "varName": "note_vertex",
+      "type": "text",
+      "placement": { "mode": "coordinates", "x": 3.9, "y": -1.7 },
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "content": "开口变宽 · 顶点下移至 (0, -1)",
+        "fontSize": 22,
+        "weight": "NORMAL"
+      }
+    },
+    {
+      "id": "arrow_vertex",
+      "name": "指向新顶点箭头",
+      "varName": "arrow_vertex",
+      "type": "arrow",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "start": [1.55, -1.7],
+        "end": [-0.85, -1.95],
+        "buff": 0.1,
+        "strokeWidth": 3.5
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "id": "step_1",
+      "kind": "play",
+      "label": "标题与坐标系出场",
+      "actions": [
+        {
+          "id": "act_1",
+          "objectId": "title_1",
+          "type": "fade_in",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.25 }
+        },
+        {
+          "id": "act_2",
+          "objectId": "axes_1",
+          "type": "create",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_2",
+      "kind": "play",
+      "label": "绘制基准二次曲线 y = x²",
+      "actions": [
+        {
+          "id": "act_3",
+          "objectId": "plot_base",
+          "type": "create",
+          "runTime": 1.4,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_4",
+          "objectId": "legend_1",
+          "type": "fade_in",
+          "runTime": 1.4,
+          "easing": "smooth",
+          "params": { "shift": "LEFT", "shiftDistance": 0.3 }
+        }
+      ]
+    },
+    {
+      "id": "step_3",
+      "kind": "wait",
+      "label": "短暂停顿",
+      "duration": 0.6
+    },
+    {
+      "id": "step_4",
+      "kind": "play",
+      "label": "绘制变换后的曲线 y = 0.5x² - 1",
+      "actions": [
+        {
+          "id": "act_5",
+          "objectId": "plot_shifted",
+          "type": "create",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_6",
+          "objectId": "legend_2",
+          "type": "fade_in",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": { "shift": "LEFT", "shiftDistance": 0.3 }
+        }
+      ]
+    },
+    {
+      "id": "step_5",
+      "kind": "play",
+      "label": "箭头标注新顶点变化",
+      "actions": [
+        {
+          "id": "act_7",
+          "objectId": "arrow_vertex",
+          "type": "create",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_8",
+          "objectId": "note_vertex",
+          "type": "fade_in",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": { "shift": "UP", "shiftDistance": 0.2 }
+        }
+      ]
+    },
+    {
+      "id": "step_6",
+      "kind": "play",
+      "label": "强调变换曲线",
+      "actions": [
+        {
+          "id": "act_9",
+          "objectId": "plot_shifted",
+          "type": "indicate",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": { "color": "#FACC15", "scaleFactor": 1.05 }
+        }
+      ]
+    },
+    {
+      "id": "step_7",
+      "kind": "wait",
+      "label": "定格收尾",
+      "duration": 1.0
+    }
+  ]
+}

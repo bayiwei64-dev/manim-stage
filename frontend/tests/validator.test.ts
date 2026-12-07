@@ -1,0 +1,286 @@
+import { describe, expect, it } from "vitest";
+import { compileScene, parseSceneDocument, validateScene } from "../src/core";
+import type { SceneDocument } from "../src/core";
+
+function makeDoc(overrides?: Partial<SceneDocument>): SceneDocument {
+  return {
+    schemaVersion: "1.0",
+    meta: { id: "val-test", title: "校验测试" },
+    settings: {
+      sceneClassName: "ValidScene",
+      backgroundColor: "#0F172A",
+      aspectRatio: "16:9",
+    },
+    objects: [],
+    timeline: [],
+    ...overrides,
+  };
+}
+
+describe("validateScene & lifecycle state machine", () => {
+  it("flags USE_AFTER_REPLACE when animating a MathTex replaced by TransformMatchingTex", () => {
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "eq_1",
+          name: "公式 1",
+          varName: "eq_1",
+          type: "math_tex",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: { latex: "x + 1", fontSize: 48, substringsToIsolate: [] },
+        },
+        {
+          id: "eq_2",
+          name: "公式 2",
+          varName: "eq_2",
+          type: "math_tex",
+          style: { color: "#FACC15", opacity: 1 },
+          props: { latex: "x + 2", fontSize: 48, substringsToIsolate: [] },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            { id: "a1", objectId: "eq_1", type: "write", runTime: 1, easing: "smooth", params: {} },
+          ],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [
+            {
+              id: "a2",
+              objectId: "eq_1",
+              type: "transform_matching_tex",
+              runTime: 1.2,
+              easing: "smooth",
+              params: { toObjectId: "eq_2" },
+            },
+          ],
+        },
+        {
+          id: "s3",
+          kind: "play",
+          actions: [
+            // Invalid: eq_1 has already been replaced!
+            {
+              id: "a3",
+              objectId: "eq_1",
+              type: "indicate",
+              runTime: 1,
+              easing: "smooth",
+              params: { color: "#FACC15", scaleFactor: 1.2 },
+            },
+          ],
+        },
+      ],
+    });
+
+    const res = compileScene(doc);
+    expect(res.hasErrors).toBe(true);
+    expect(
+      res.diagnostics.some(
+        (d) =>
+          d.severity === "error" &&
+          d.code === "USE_AFTER_REPLACE" &&
+          d.nodeId === "eq_1" &&
+          d.stepId === "s3" &&
+          d.actionId === "a3",
+      ),
+    ).toBe(true);
+  });
+
+  it("flags duplicate animation on the same object inside one PlayStep", () => {
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "c1",
+          name: "圆形",
+          varName: "circle_1",
+          type: "circle",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { radius: 1, fillOpacity: 0.2, strokeWidth: 4 },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            { id: "a1", objectId: "c1", type: "create", runTime: 1, easing: "smooth", params: {} },
+            {
+              id: "a2",
+              objectId: "c1",
+              type: "shift",
+              runTime: 1,
+              easing: "smooth",
+              params: { dx: 1, dy: 0 },
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = validateScene(doc);
+    expect(
+      result.diagnostics.some(
+        (d) => d.severity === "error" && d.code === "DUPLICATE_OBJECT_IN_STEP",
+      ),
+    ).toBe(true);
+  });
+
+  it("validates TransformMatchingTex target errors (missing, non-math_tex, self)", () => {
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "eq_1",
+          name: "公式 1",
+          varName: "eq_1",
+          type: "math_tex",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: { latex: "a=b", fontSize: 48, substringsToIsolate: [] },
+        },
+        {
+          id: "txt_1",
+          name: "文本 1",
+          varName: "txt_1",
+          type: "text",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: { content: "hello", fontSize: 36, weight: "NORMAL" },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            { id: "a1", objectId: "eq_1", type: "write", runTime: 1, easing: "smooth", params: {} },
+          ],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [
+            {
+              id: "a2",
+              objectId: "eq_1",
+              type: "transform_matching_tex",
+              runTime: 1,
+              easing: "smooth",
+              params: { toObjectId: "txt_1" },
+            },
+          ],
+        },
+      ],
+    });
+
+    const res = validateScene(doc);
+    expect(
+      res.diagnostics.some(
+        (d) => d.severity === "error" && d.code === "INVALID_TRANSFORM_TARGET_TYPE",
+      ),
+    ).toBe(true);
+
+    // Non-math_tex source
+    const badSourceDoc = makeDoc({
+      objects: doc.objects,
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            {
+              id: "a1",
+              objectId: "txt_1",
+              type: "transform_matching_tex",
+              runTime: 1,
+              easing: "smooth",
+              params: { toObjectId: "eq_1" },
+            },
+          ],
+        },
+      ],
+    });
+    expect(
+      validateScene(badSourceDoc).diagnostics.some(
+        (d) => d.severity === "error" && d.code === "INCOMPATIBLE_ANIMATION_OBJECT",
+      ),
+    ).toBe(true);
+  });
+
+  it("detects dangling references and dependency cycles", () => {
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "plot_bad",
+          name: "悬空曲线",
+          varName: "plot_bad",
+          type: "function_plot",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { axesId: "missing_axes", expression: "sin(x)", strokeWidth: 4 },
+        },
+        {
+          id: "hl_bad",
+          name: "悬空高亮框",
+          varName: "hl_bad",
+          type: "surrounding_rectangle",
+          style: { color: "#FACC15", opacity: 1 },
+          props: {
+            targetId: "missing_target",
+            buff: 0.1,
+            cornerRadius: 0.1,
+            strokeWidth: 3,
+            fillOpacity: 0,
+          },
+        },
+        {
+          id: "cycle_a",
+          name: "循环 A",
+          varName: "cycle_a",
+          type: "text",
+          placement: { mode: "next_to", targetId: "cycle_b", direction: "RIGHT", buff: 0.3 },
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: { content: "A", fontSize: 32, weight: "NORMAL" },
+        },
+        {
+          id: "cycle_b",
+          name: "循环 B",
+          varName: "cycle_b",
+          type: "text",
+          placement: { mode: "next_to", targetId: "cycle_a", direction: "LEFT", buff: 0.3 },
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: { content: "B", fontSize: 32, weight: "NORMAL" },
+        },
+      ],
+    });
+
+    const result = validateScene(doc);
+    expect(result.hasCycle).toBe(true);
+    const codes = new Set(result.diagnostics.map((d) => d.code));
+    expect(codes.has("DANGLING_AXES_REF")).toBe(true);
+    expect(codes.has("DANGLING_TARGET_REF")).toBe(true);
+    expect(codes.has("DEPENDENCY_CYCLE")).toBe(true);
+  });
+
+  it("validates SceneDocument JSON string and object payloads via parseSceneDocument", () => {
+    const valid = makeDoc();
+    expect(parseSceneDocument(valid).ok).toBe(true);
+    expect(parseSceneDocument(JSON.stringify(valid)).ok).toBe(true);
+
+    expect(parseSceneDocument("{bad json").ok).toBe(false);
+    expect(
+      parseSceneDocument({
+        ...valid,
+        schemaVersion: "2.0",
+      }).ok,
+    ).toBe(false);
+    expect(
+      parseSceneDocument({
+        ...valid,
+        settings: { ...valid.settings, backgroundColor: "not-a-hex" },
+      }).ok,
+    ).toBe(false);
+  });
+});

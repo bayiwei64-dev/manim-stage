@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    overflow: hidden;
+    background-color: #0b1120;
+    color: #e2e8f0;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background-color: rgba(148, 163, 184, 0.24);
+    border-radius: 9999px;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: rgba(148, 163, 184, 0.4);
+  }
+}
+
+/* KaTeX preview refinements on dark canvas */
+.katex-preview-box .katex {
+  font-size: 1.15em;
+  color: #f8fafc;
+}
+
+.katex-preview-box .katex-display {
+  margin: 0.25rem 0;
+}
+
+/* CodeMirror 6 Studio overrides */
+.cm-studio-wrapper .cm-editor {
+  height: 100%;
+  background-color: #0b1120;
+  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.cm-studio-wrapper .cm-scroller {
+  overflow: auto;
+}
+
+.cm-studio-wrapper .cm-gutters {
+  background-color: #0e1628;
+  border-right: 1px solid rgba(148, 163, 184, 0.14);
+  color: #64748b;
+}
+
+.cm-studio-wrapper .cm-activeLineGutter {
+  background-color: rgba(56, 189, 248, 0.1);
+  color: #7dd3fc;
+}
+
+.cm-studio-wrapper .cm-sourcemap-highlight {
+  background-color: rgba(56, 189, 248, 0.14) !important;
+  box-shadow: inset 3px 0 0 0 #38bdf8;
+}
+
+.cm-studio-wrapper .cm-error-line-highlight {
+  background-color: rgba(244, 63, 94, 0.18) !important;
+  box-shadow: inset 3px 0 0 0 #f43f5e;
+}
+
+/* Custom range slider styling */
+input[type="range"].studio-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 4px;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.24);
+  outline: none;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  background: #38bdf8;
+  border: 2px solid #0b1120;
+  cursor: pointer;
+  transition: transform 0.12s ease, background-color 0.12s ease;
+}
+
+input[type="range"].studio-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.15);
+  background: #7dd3fc;
+}

@@ -1,0 +1,439 @@
+import type {
+  CompileOptions,
+  CompileResult,
+  Diagnostic,
+  PlayStep,
+  SceneDocument,
+  SceneObject,
+  SourceMapEntry,
+  TimelineAction,
+} from "../ir/types";
+import {
+  animationRegistry,
+  doesObjectRequireLatex,
+  objectRegistry,
+} from "../registry";
+import {
+  pyNumber,
+  pyRateFunc,
+  pyString,
+  sanitizeIdentifier,
+  sanitizeSceneClassName,
+} from "./pyFormat";
+import { validateScene } from "./validator";
+
+const INDENT = "        ";
+
+class BodyBuilder {
+  readonly lines: string[] = [];
+  readonly entries: SourceMapEntry[] = [];
+
+  nextLine(): number {
+    return this.lines.length + 1;
+  }
+
+  push(line: string): number {
+    this.lines.push(line);
+    return this.lines.length;
+  }
+
+  pushIndented(line: string): number {
+    return this.push(`${INDENT}${line}`);
+  }
+
+  pushBlank(): void {
+    if (this.lines.length > 0 && this.lines[this.lines.length - 1] !== "") {
+      this.lines.push("");
+    }
+  }
+
+  record(entry: SourceMapEntry): void {
+    this.entries.push(entry);
+  }
+}
+
+function collectActionLazyDeps(
+  action: TimelineAction,
+  lazyMap: Map<string, SceneObject>,
+  emittedLazy: Set<string>,
+  result: SceneObject[],
+  visiting: Set<string>,
+): void {
+  const visit = (id: string) => {
+    if (!id || emittedLazy.has(id) || visiting.has(id)) {
+      return;
+    }
+    const lazyObj = lazyMap.get(id);
+    if (!lazyObj) {
+      return;
+    }
+    visiting.add(id);
+    const deps = objectRegistry[lazyObj.type].getDependencies(lazyObj);
+    for (const depId of deps) {
+      visit(depId);
+    }
+    visiting.delete(id);
+    if (!emittedLazy.has(id) && !result.some((item) => item.id === id)) {
+      result.push(lazyObj);
+    }
+  };
+
+  visit(action.objectId);
+  if (typeof action.params.toObjectId === "string") {
+    visit(action.params.toObjectId);
+  }
+}
+
+/**
+ * Deterministic compiler from SceneDocument IR -> clean, idiomatic Manim CE Python code,
+ * out-of-band 1-based SourceMap, diagnostics, and LaTeX capability flag.
+ */
+export function compileScene(
+  doc: SceneDocument,
+  options?: CompileOptions,
+): CompileResult {
+  const latexAvailable = options?.latexAvailable ?? true;
+  const includeComments = options?.includeComments ?? true;
+
+  const validation = validateScene(doc);
+  const diagnostics: Diagnostic[] = [...validation.diagnostics];
+
+  const objectMap = new Map<string, SceneObject>();
+  for (const obj of doc.objects) {
+    if (!objectMap.has(obj.id)) {
+      objectMap.set(obj.id, obj);
+    }
+  }
+
+  // Assign deterministic, collision-free Python variable names to every object
+  const usedVarNames = new Set<string>();
+  const varNameMap = new Map<string, string>();
+  for (const obj of doc.objects) {
+    const desc = objectRegistry[obj.type];
+    const fallback = desc?.defaultVarPrefix ?? "obj";
+    const safeVar = sanitizeIdentifier(obj.varName || fallback, fallback, usedVarNames);
+    varNameMap.set(obj.id, safeVar);
+  }
+
+  const resolveVarName = (objectId: string): string | undefined =>
+    varNameMap.get(objectId);
+  const resolveObject = (objectId: string): SceneObject | undefined =>
+    objectMap.get(objectId);
+
+  let usesNumpy = false;
+  const markUsesNumpy = () => {
+    usesNumpy = true;
+  };
+  const addDiagnostic = (d: Diagnostic) => {
+    diagnostics.push(d);
+  };
+
+  const body = new BodyBuilder();
+
+  // Settings block
+  const settingsStart = body.nextLine();
+  body.pushIndented(
+    `self.camera.background_color = ${pyString(doc.settings.backgroundColor)}`,
+  );
+  const settingsEnd = body.lines.length;
+  body.record({
+    kind: "settings",
+    id: "settings",
+    startLine: settingsStart,
+    endLine: settingsEnd,
+  });
+
+  const emitObject = (obj: SceneObject): void => {
+    const descriptor = objectRegistry[obj.type];
+    if (!descriptor) {
+      return;
+    }
+    const varName = varNameMap.get(obj.id) ?? "obj";
+    const emittedLines = descriptor.emitConstruction(obj, {
+      varName,
+      resolveVarName,
+      resolveObject,
+      latexAvailable,
+      defaultFont: doc.settings.defaultFont,
+      markUsesNumpy,
+      addDiagnostic,
+    });
+    if (emittedLines.length === 0) {
+      return;
+    }
+    const startLine = body.nextLine();
+    for (const line of emittedLines) {
+      body.pushIndented(line);
+    }
+    const endLine = body.lines.length;
+    body.record({
+      kind: "object",
+      id: obj.id,
+      startLine,
+      endLine,
+    });
+  };
+
+  // Pre-scan which lazy objects are referenced by enabled timeline steps
+  const lazyMap = new Map<string, SceneObject>();
+  for (const lazyObj of validation.lazyObjects) {
+    lazyMap.set(lazyObj.id, lazyObj);
+  }
+
+  const referencedLazyIds = new Set<string>();
+  const scanLazyRefs = (id: string, visiting = new Set<string>()) => {
+    if (!id || referencedLazyIds.has(id) || visiting.has(id)) {
+      return;
+    }
+    const lazyObj = lazyMap.get(id);
+    if (!lazyObj) {
+      return;
+    }
+    visiting.add(id);
+    referencedLazyIds.add(id);
+    for (const depId of objectRegistry[lazyObj.type].getDependencies(lazyObj)) {
+      scanLazyRefs(depId, visiting);
+    }
+  };
+
+  for (const step of doc.timeline) {
+    if (step.disabled || step.kind !== "play") {
+      continue;
+    }
+    for (const action of step.actions) {
+      scanLazyRefs(action.objectId);
+      if (typeof action.params.toObjectId === "string") {
+        scanLazyRefs(action.params.toObjectId);
+      }
+    }
+  }
+
+  const unreferencedLazy = validation.lazyObjects.filter(
+    (obj) => !referencedLazyIds.has(obj.id),
+  );
+
+  // Objects section
+  if (validation.topOrder.length > 0 || unreferencedLazy.length > 0) {
+    body.pushBlank();
+    if (includeComments) {
+      body.pushIndented("# Objects");
+    }
+    for (let i = 0; i < validation.topOrder.length; i += 1) {
+      if (i > 0) {
+        body.pushBlank();
+      }
+      emitObject(validation.topOrder[i]);
+    }
+    for (const lazyObj of unreferencedLazy) {
+      body.pushBlank();
+      emitObject(lazyObj);
+    }
+  }
+
+  // Timeline section
+  const enabledSteps = doc.timeline.filter((step) => !step.disabled);
+  const emittedLazy = new Set<string>(unreferencedLazy.map((o) => o.id));
+
+  if (enabledSteps.length > 0) {
+    body.pushBlank();
+    if (includeComments) {
+      body.pushIndented("# Timeline");
+    }
+
+    for (const step of enabledSteps) {
+      if (step.kind === "wait") {
+        const line = body.pushIndented(`self.wait(${pyNumber(step.duration)})`);
+        body.record({
+          kind: "step",
+          id: step.id,
+          startLine: line,
+          endLine: line,
+        });
+        continue;
+      }
+
+      // Emit any lazy objects needed for this PlayStep right before it executes
+      // so they wrap the target mobject's LIVE position!
+      const pendingLazy: SceneObject[] = [];
+      for (const action of step.actions) {
+        collectActionLazyDeps(
+          action,
+          lazyMap,
+          emittedLazy,
+          pendingLazy,
+          new Set<string>(),
+        );
+      }
+      for (const lazyObj of pendingLazy) {
+        emitObject(lazyObj);
+        emittedLazy.add(lazyObj.id);
+      }
+
+      emitPlayStep(step, body, {
+        resolveVarName,
+        resolveObject,
+        addDiagnostic,
+      });
+    }
+  }
+
+  // Determine whether the generated code actually requires LaTeX
+  const requiresLatex = doc.objects.some((obj) => {
+    if (obj.type === "axes" && !latexAvailable) {
+      // Axes safely fell back to include_numbers=False above
+      return false;
+    }
+    return doesObjectRequireLatex(obj);
+  });
+
+  if (!latexAvailable && requiresLatex) {
+    for (const obj of doc.objects) {
+      if (obj.type === "math_tex") {
+        diagnostics.push({
+          severity: "warning",
+          code: "LATEX_REQUIRED_UNAVAILABLE",
+          nodeId: obj.id,
+          message: `公式「${obj.name}」依赖 LaTeX，当前环境未检测到 LaTeX，渲染时请先安装 LaTeX 或改用免 LaTeX 的「文字标题」。`,
+        });
+      }
+    }
+  }
+
+  // Build final file header and shift relative sourceMap line numbers
+  const sceneClassName = sanitizeSceneClassName(
+    doc.settings.sceneClassName,
+    "GeneratedScene",
+  );
+
+  const header: string[] = ["from manim import *"];
+  if (usesNumpy) {
+    header.push("import numpy as np");
+  }
+  header.push("");
+  header.push("");
+  header.push(`class ${sceneClassName}(Scene):`);
+  header.push("    def construct(self):");
+
+  const offset = header.length;
+  const sourceMap: SourceMapEntry[] = body.entries.map((entry) => ({
+    ...entry,
+    startLine: entry.startLine + offset,
+    endLine: entry.endLine + offset,
+  }));
+
+  const code = [...header, ...body.lines].join("\n") + "\n";
+  const hasErrors = diagnostics.some((d) => d.severity === "error");
+
+  return {
+    code,
+    sourceMap,
+    diagnostics,
+    requiresLatex,
+    hasErrors,
+  };
+}
+
+function emitPlayStep(
+  step: PlayStep,
+  body: BodyBuilder,
+  helpers: {
+    resolveVarName: (id: string) => string | undefined;
+    resolveObject: (id: string) => SceneObject | undefined;
+    addDiagnostic: (d: Diagnostic) => void;
+  },
+): void {
+  const validActions = step.actions.filter((action) => {
+    const obj = helpers.resolveObject(action.objectId);
+    const varName = helpers.resolveVarName(action.objectId);
+    const animDesc = animationRegistry[action.type];
+    return Boolean(obj && varName && animDesc);
+  });
+
+  if (validActions.length === 0) {
+    return;
+  }
+
+  const firstRunTime = validActions[0].runTime;
+  const firstEasing = validActions[0].easing;
+  const allSameRunTime = validActions.every((a) => a.runTime === firstRunTime);
+  const allSameEasing = validActions.every((a) => a.easing === firstEasing);
+  const useStepLevelTiming = allSameRunTime && allSameEasing;
+
+  const renderActionExpr = (action: TimelineAction): string => {
+    const obj = helpers.resolveObject(action.objectId)!;
+    const varName = helpers.resolveVarName(action.objectId)!;
+    const animDesc = animationRegistry[action.type];
+
+    const extraKwargs: string[] = [];
+    if (!useStepLevelTiming) {
+      extraKwargs.push(`run_time=${pyNumber(action.runTime)}`);
+      if (action.easing !== "smooth") {
+        extraKwargs.push(`rate_func=${pyRateFunc(action.easing)}`);
+      }
+    }
+
+    return animDesc.emitAnimation(action, {
+      targetVarName: varName,
+      targetObject: obj,
+      resolveVarName: helpers.resolveVarName,
+      resolveObject: helpers.resolveObject,
+      extraKwargs,
+      addDiagnostic: helpers.addDiagnostic,
+    });
+  };
+
+  if (validActions.length === 1) {
+    const action = validActions[0];
+    const expr = renderActionExpr(action);
+    const playArgs: string[] = [expr];
+    if (useStepLevelTiming) {
+      playArgs.push(`run_time=${pyNumber(firstRunTime)}`);
+      if (firstEasing !== "smooth") {
+        playArgs.push(`rate_func=${pyRateFunc(firstEasing)}`);
+      }
+    }
+    const line = body.pushIndented(`self.play(${playArgs.join(", ")})`);
+    body.record({
+      kind: "step",
+      id: step.id,
+      startLine: line,
+      endLine: line,
+    });
+    body.record({
+      kind: "action",
+      id: action.id,
+      stepId: step.id,
+      startLine: line,
+      endLine: line,
+    });
+    return;
+  }
+
+  // Multi-action parallel self.play(...) — one action per line for crisp PEP8 & exact sourceMap
+  const stepStartLine = body.pushIndented("self.play(");
+  for (const action of validActions) {
+    const expr = renderActionExpr(action);
+    const actLine = body.pushIndented(`    ${expr},`);
+    body.record({
+      kind: "action",
+      id: action.id,
+      stepId: step.id,
+      startLine: actLine,
+      endLine: actLine,
+    });
+  }
+  if (useStepLevelTiming) {
+    body.pushIndented(`    run_time=${pyNumber(firstRunTime)},`);
+    if (firstEasing !== "smooth") {
+      body.pushIndented(`    rate_func=${pyRateFunc(firstEasing)},`);
+    }
+  }
+  const stepEndLine = body.pushIndented(")");
+
+  body.record({
+    kind: "step",
+    id: step.id,
+    startLine: stepStartLine,
+    endLine: stepEndLine,
+  });
+}

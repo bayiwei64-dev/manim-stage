@@ -1,0 +1,231 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "scene-sine-derivative",
+    "title": "正弦函数与导数推导",
+    "description": "结合二维坐标系、函数曲线与公式变形直观讲解 (sin x)' = cos x"
+  },
+  "settings": {
+    "sceneClassName": "SineDerivativeScene",
+    "backgroundColor": "#0F172A",
+    "aspectRatio": "16:9",
+    "defaultFont": ""
+  },
+  "objects": [
+    {
+      "id": "title_1",
+      "name": "场景标题",
+      "varName": "title",
+      "type": "text",
+      "placement": { "mode": "edge", "edge": "UP", "buff": 0.45 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "正弦函数与其导数图像",
+        "fontSize": 38,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "axes_1",
+      "name": "主坐标系",
+      "varName": "axes_1",
+      "type": "axes",
+      "placement": { "mode": "coordinates", "x": 0, "y": 0.25 },
+      "style": { "color": "#94A3B8", "opacity": 1 },
+      "props": {
+        "xRange": [-3.5, 3.5, 1],
+        "yRange": [-1.5, 1.5, 1],
+        "xLength": 8.5,
+        "yLength": 3.6,
+        "tips": true,
+        "includeNumbers": true
+      }
+    },
+    {
+      "id": "graph_sin",
+      "name": "正弦曲线 sin(x)",
+      "varName": "graph_sin",
+      "type": "function_plot",
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "axesId": "axes_1",
+        "expression": "sin(x)",
+        "xRange": [-3.14, 3.14],
+        "strokeWidth": 4.5
+      }
+    },
+    {
+      "id": "graph_cos",
+      "name": "导数曲线 cos(x)",
+      "varName": "graph_cos",
+      "type": "function_plot",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "axesId": "axes_1",
+        "expression": "cos(x)",
+        "xRange": [-3.14, 3.14],
+        "strokeWidth": 4.5
+      }
+    },
+    {
+      "id": "formula_sin",
+      "name": "原函数公式",
+      "varName": "formula_sin",
+      "type": "math_tex",
+      "placement": { "mode": "edge", "edge": "DOWN", "buff": 0.55 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "latex": "f(x) = \\sin(x)",
+        "fontSize": 46,
+        "substringsToIsolate": ["x", "="]
+      }
+    },
+    {
+      "id": "formula_cos",
+      "name": "导函数公式",
+      "varName": "formula_cos",
+      "type": "math_tex",
+      "placement": { "mode": "edge", "edge": "DOWN", "buff": 0.55 },
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "latex": "f'(x) = \\cos(x)",
+        "fontSize": 46,
+        "substringsToIsolate": ["x", "="]
+      }
+    },
+    {
+      "id": "highlight_1",
+      "name": "结论高亮框",
+      "varName": "highlight_formula",
+      "type": "surrounding_rectangle",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "targetId": "formula_cos",
+        "buff": 0.2,
+        "cornerRadius": 0.14,
+        "strokeWidth": 3.5,
+        "fillOpacity": 0.08
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "id": "step_1",
+      "kind": "play",
+      "label": "标题淡入",
+      "actions": [
+        {
+          "id": "act_1",
+          "objectId": "title_1",
+          "type": "fade_in",
+          "runTime": 0.8,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.25 }
+        }
+      ]
+    },
+    {
+      "id": "step_2",
+      "kind": "play",
+      "label": "绘制二维坐标系",
+      "actions": [
+        {
+          "id": "act_2",
+          "objectId": "axes_1",
+          "type": "create",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_3",
+      "kind": "play",
+      "label": "绘制 sin(x) 并书写公式",
+      "actions": [
+        {
+          "id": "act_3",
+          "objectId": "graph_sin",
+          "type": "create",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_4",
+          "objectId": "formula_sin",
+          "type": "write",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_4",
+      "kind": "wait",
+      "label": "观察原函数",
+      "duration": 0.8
+    },
+    {
+      "id": "step_5",
+      "kind": "play",
+      "label": "公式求导变形并绘制 cos(x)",
+      "actions": [
+        {
+          "id": "act_5",
+          "objectId": "formula_sin",
+          "type": "transform_matching_tex",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": { "toObjectId": "formula_cos" }
+        },
+        {
+          "id": "act_6",
+          "objectId": "graph_cos",
+          "type": "create",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_6",
+      "kind": "play",
+      "label": "绘制高亮框强调导数结论",
+      "actions": [
+        {
+          "id": "act_7",
+          "objectId": "highlight_1",
+          "type": "create",
+          "runTime": 0.8,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_7",
+      "kind": "play",
+      "label": "缩放高亮导数公式",
+      "actions": [
+        {
+          "id": "act_8",
+          "objectId": "formula_cos",
+          "type": "indicate",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": { "color": "#FACC15", "scaleFactor": 1.15 }
+        }
+      ]
+    },
+    {
+      "id": "step_8",
+      "kind": "wait",
+      "label": "结束停顿",
+      "duration": 1.0
+    }
+  ]
+}

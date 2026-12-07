@@ -1,0 +1,383 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://manim-studio.dev/schema/scene.v1.schema.json",
+  "title": "Manim Studio SceneDocument v1.0",
+  "description": "Data-driven Intermediate Representation (IR) for Manim Studio v1.0 visual animations. Compiles deterministically to standalone Manim Community Edition Python scripts.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "meta", "settings", "objects", "timeline"],
+  "properties": {
+    "schemaVersion": {
+      "const": "1.0",
+      "description": "Fixed IR schema version."
+    },
+    "meta": {
+      "$ref": "#/$defs/SceneMeta"
+    },
+    "settings": {
+      "$ref": "#/$defs/SceneSettings"
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SceneObject"
+      }
+    },
+    "timeline": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TimelineStep"
+      }
+    }
+  },
+  "$defs": {
+    "HexColor": {
+      "type": "string",
+      "pattern": "^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$"
+    },
+    "Direction2D": {
+      "type": "string",
+      "enum": ["UP", "DOWN", "LEFT", "RIGHT"]
+    },
+    "Edge2D": {
+      "type": "string",
+      "enum": ["UP", "DOWN", "LEFT", "RIGHT", "UL", "UR", "DL", "DR"]
+    },
+    "EasingType": {
+      "type": "string",
+      "enum": ["smooth", "linear", "rush_into", "rush_from", "there_and_back"]
+    },
+    "AspectRatio": {
+      "type": "string",
+      "enum": ["16:9", "9:16", "1:1"]
+    },
+    "Vec2": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": false
+    },
+    "Range2": {
+      "type": "array",
+      "prefixItems": [{ "type": "number" }, { "type": "number" }],
+      "minItems": 2,
+      "maxItems": 2,
+      "items": false
+    },
+    "Range3": {
+      "type": "array",
+      "prefixItems": [
+        { "type": "number" },
+        { "type": "number" },
+        { "type": "number", "exclusiveMinimum": 0 }
+      ],
+      "minItems": 3,
+      "maxItems": 3,
+      "items": false
+    },
+    "SceneMeta": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "description": { "type": "string" }
+      }
+    },
+    "SceneSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sceneClassName", "backgroundColor", "aspectRatio"],
+      "properties": {
+        "sceneClassName": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "backgroundColor": { "$ref": "#/$defs/HexColor" },
+        "aspectRatio": { "$ref": "#/$defs/AspectRatio" },
+        "defaultFont": { "type": "string" }
+      }
+    },
+    "ObjectStyle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["color", "opacity"],
+      "properties": {
+        "color": { "$ref": "#/$defs/HexColor" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "PlacementSpec": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "x", "y"],
+          "properties": {
+            "mode": { "const": "coordinates" },
+            "x": { "type": "number" },
+            "y": { "type": "number" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "edge", "buff"],
+          "properties": {
+            "mode": { "const": "edge" },
+            "edge": { "$ref": "#/$defs/Edge2D" },
+            "buff": { "type": "number", "minimum": 0, "maximum": 5 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "targetId", "direction", "buff"],
+          "properties": {
+            "mode": { "const": "next_to" },
+            "targetId": { "type": "string" },
+            "direction": { "$ref": "#/$defs/Direction2D" },
+            "buff": { "type": "number", "minimum": 0, "maximum": 5 }
+          }
+        }
+      ]
+    },
+    "SceneObjectBaseProperties": {
+      "type": "object",
+      "required": ["id", "name", "varName", "type", "style", "props"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "varName": { "type": "string", "minLength": 1 },
+        "placement": { "$ref": "#/$defs/PlacementSpec" },
+        "style": { "$ref": "#/$defs/ObjectStyle" }
+      }
+    },
+    "SceneObject": {
+      "oneOf": [
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "math_tex" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["latex", "fontSize", "substringsToIsolate"],
+              "properties": {
+                "latex": { "type": "string" },
+                "fontSize": { "type": "number", "minimum": 8, "maximum": 200 },
+                "substringsToIsolate": {
+                  "type": "array",
+                  "items": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "text" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["content", "fontSize", "weight"],
+              "properties": {
+                "content": { "type": "string" },
+                "fontSize": { "type": "number", "minimum": 8, "maximum": 200 },
+                "font": { "type": "string" },
+                "weight": { "type": "string", "enum": ["NORMAL", "BOLD"] }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "axes" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "xRange",
+                "yRange",
+                "xLength",
+                "yLength",
+                "tips",
+                "includeNumbers"
+              ],
+              "properties": {
+                "xRange": { "$ref": "#/$defs/Range3" },
+                "yRange": { "$ref": "#/$defs/Range3" },
+                "xLength": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 },
+                "yLength": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+                "tips": { "type": "boolean" },
+                "includeNumbers": { "type": "boolean" }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "function_plot" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["axesId", "expression", "strokeWidth"],
+              "properties": {
+                "axesId": { "type": "string" },
+                "expression": { "type": "string" },
+                "xRange": { "$ref": "#/$defs/Range2" },
+                "strokeWidth": { "type": "number", "minimum": 0.5, "maximum": 20 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "circle" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["radius", "fillOpacity", "strokeWidth"],
+              "properties": {
+                "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 10 },
+                "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                "strokeWidth": { "type": "number", "minimum": 0, "maximum": 20 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "rectangle" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "width",
+                "height",
+                "cornerRadius",
+                "fillOpacity",
+                "strokeWidth"
+              ],
+              "properties": {
+                "width": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 },
+                "height": { "type": "number", "exclusiveMinimum": 0, "maximum": 12 },
+                "cornerRadius": { "type": "number", "minimum": 0, "maximum": 5 },
+                "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                "strokeWidth": { "type": "number", "minimum": 0, "maximum": 20 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "arrow" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["start", "end", "buff", "strokeWidth"],
+              "properties": {
+                "start": { "$ref": "#/$defs/Vec2" },
+                "end": { "$ref": "#/$defs/Vec2" },
+                "buff": { "type": "number", "minimum": 0, "maximum": 5 },
+                "strokeWidth": { "type": "number", "minimum": 0.5, "maximum": 20 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "surrounding_rectangle" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "targetId",
+                "buff",
+                "cornerRadius",
+                "strokeWidth",
+                "fillOpacity"
+              ],
+              "properties": {
+                "targetId": { "type": "string" },
+                "buff": { "type": "number", "minimum": 0, "maximum": 3 },
+                "cornerRadius": { "type": "number", "minimum": 0, "maximum": 3 },
+                "strokeWidth": { "type": "number", "minimum": 0.5, "maximum": 20 },
+                "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "TimelineAction": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "objectId", "type", "runTime", "easing", "params"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "objectId": { "type": "string", "minLength": 1 },
+        "type": {
+          "type": "string",
+          "enum": [
+            "write",
+            "create",
+            "fade_in",
+            "transform_matching_tex",
+            "indicate",
+            "circumscribe",
+            "move_to",
+            "shift",
+            "fade_out"
+          ]
+        },
+        "runTime": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },
+        "easing": { "$ref": "#/$defs/EasingType" },
+        "params": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "TimelineStep": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "kind", "actions"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "kind": { "const": "play" },
+            "label": { "type": "string" },
+            "disabled": { "type": "boolean" },
+            "actions": {
+              "type": "array",
+              "items": { "$ref": "#/$defs/TimelineAction" }
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["id", "kind", "duration"],
+          "properties": {
+            "id": { "type": "string", "minLength": 1 },
+            "kind": { "const": "wait" },
+            "label": { "type": "string" },
+            "disabled": { "type": "boolean" },
+            "duration": { "type": "number", "exclusiveMinimum": 0, "maximum": 60 }
+          }
+        }
+      ]
+    }
+  }
+}

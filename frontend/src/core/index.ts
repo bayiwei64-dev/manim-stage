@@ -1,0 +1,35 @@
+// IR types & Zod schemas
+export * from "./ir/types";
+export * from "./ir/schema";
+
+// Constants (color swatches, LaTeX snippets, easing & category labels)
+export * from "./constants";
+
+// Registry Pattern (Objects & Animations)
+export * from "./registry/types";
+export * from "./registry";
+
+// Codegen, Expression Sanitizer, Validator, SourceMap
+export {
+  ALLOWED_MATH_FUNCTIONS,
+  sanitizeMathExpression,
+} from "./codegen/exprSanitizer";
+export {
+  MANIM_RESERVED_NAMES,
+  PYTHON_KEYWORDS,
+  emitPlacementSuffix,
+  pyBool,
+  pyDirectionShift,
+  pyNumber,
+  pyRateFunc,
+  pyRawOrEscapedString,
+  pyShiftVector,
+  pyString,
+  pyVec3,
+  sanitizeIdentifier,
+  sanitizeSceneClassName,
+} from "./codegen/pyFormat";
+export { validateScene } from "./codegen/validator";
+export type { ValidationResult } from "./codegen/validator";
+export { findLinesByNodeId, findSourceNodeByLine } from "./codegen/sourceMap";
+export { compileScene } from "./codegen/compiler";

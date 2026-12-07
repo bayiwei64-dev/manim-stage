@@ -1,0 +1,228 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "scene-pythagorean-proof",
+    "title": "勾股定理公式推导",
+    "description": "分步演示直角三角形勾股定理的代数移项与开方推导过程"
+  },
+  "settings": {
+    "sceneClassName": "PythagoreanProofScene",
+    "backgroundColor": "#0F172A",
+    "aspectRatio": "16:9",
+    "defaultFont": ""
+  },
+  "objects": [
+    {
+      "id": "title_1",
+      "name": "场景标题",
+      "varName": "title",
+      "type": "text",
+      "placement": { "mode": "edge", "edge": "UP", "buff": 0.5 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "勾股定理公式推导",
+        "fontSize": 42,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "eq_1",
+      "name": "公式 1：标准形式",
+      "varName": "eq_1",
+      "type": "math_tex",
+      "placement": { "mode": "coordinates", "x": 0, "y": 0.7 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "latex": "a^{2} + b^{2} = c^{2}",
+        "fontSize": 58,
+        "substringsToIsolate": ["a", "b", "c", "="]
+      }
+    },
+    {
+      "id": "eq_2",
+      "name": "公式 2：交换等式两侧",
+      "varName": "eq_2",
+      "type": "math_tex",
+      "placement": { "mode": "coordinates", "x": 0, "y": 0.7 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "latex": "c^{2} = a^{2} + b^{2}",
+        "fontSize": 58,
+        "substringsToIsolate": ["a", "b", "c", "="]
+      }
+    },
+    {
+      "id": "eq_3",
+      "name": "公式 3：斜边开方结论",
+      "varName": "eq_3",
+      "type": "math_tex",
+      "placement": { "mode": "coordinates", "x": 0, "y": 0.7 },
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "latex": "c = \\sqrt{a^{2} + b^{2}}",
+        "fontSize": 58,
+        "substringsToIsolate": ["a", "b", "c", "="]
+      }
+    },
+    {
+      "id": "arrow_note",
+      "name": "批注引导箭头",
+      "varName": "arrow_note",
+      "type": "arrow",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "start": [0, -0.05],
+        "end": [0, -1.05],
+        "buff": 0.1,
+        "strokeWidth": 3.5
+      }
+    },
+    {
+      "id": "note_card",
+      "name": "批注卡片边框",
+      "varName": "note_card",
+      "type": "rectangle",
+      "placement": { "mode": "coordinates", "x": 0, "y": -1.75 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "width": 7.2,
+        "height": 1.15,
+        "cornerRadius": 0.18,
+        "fillOpacity": 0.16,
+        "strokeWidth": 3
+      }
+    },
+    {
+      "id": "note_text",
+      "name": "几何示例说明",
+      "varName": "note_text",
+      "type": "text",
+      "placement": { "mode": "coordinates", "x": 0, "y": -1.75 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "勾三股四弦五：3² + 4² = 5²",
+        "fontSize": 28,
+        "weight": "BOLD"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "id": "step_1",
+      "kind": "play",
+      "label": "标题淡入与经典公式书写",
+      "actions": [
+        {
+          "id": "act_1",
+          "objectId": "title_1",
+          "type": "fade_in",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.3 }
+        },
+        {
+          "id": "act_2",
+          "objectId": "eq_1",
+          "type": "write",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_2",
+      "kind": "wait",
+      "label": "观察原等式",
+      "duration": 0.7
+    },
+    {
+      "id": "step_3",
+      "kind": "play",
+      "label": "等式移项整理",
+      "actions": [
+        {
+          "id": "act_3",
+          "objectId": "eq_1",
+          "type": "transform_matching_tex",
+          "runTime": 1.4,
+          "easing": "smooth",
+          "params": { "toObjectId": "eq_2" }
+        }
+      ]
+    },
+    {
+      "id": "step_4",
+      "kind": "wait",
+      "label": "停顿过渡",
+      "duration": 0.6
+    },
+    {
+      "id": "step_5",
+      "kind": "play",
+      "label": "两边开方得到斜边公式",
+      "actions": [
+        {
+          "id": "act_4",
+          "objectId": "eq_2",
+          "type": "transform_matching_tex",
+          "runTime": 1.5,
+          "easing": "smooth",
+          "params": { "toObjectId": "eq_3" }
+        }
+      ]
+    },
+    {
+      "id": "step_6",
+      "kind": "play",
+      "label": "环绕圈选强调结论",
+      "actions": [
+        {
+          "id": "act_5",
+          "objectId": "eq_3",
+          "type": "circumscribe",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": { "color": "#FACC15", "shape": "rectangle", "buff": 0.16 }
+        }
+      ]
+    },
+    {
+      "id": "step_7",
+      "kind": "play",
+      "label": "展示几何数值示例",
+      "actions": [
+        {
+          "id": "act_6",
+          "objectId": "arrow_note",
+          "type": "create",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_7",
+          "objectId": "note_card",
+          "type": "create",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_8",
+          "objectId": "note_text",
+          "type": "fade_in",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": { "shift": "UP", "shiftDistance": 0.2 }
+        }
+      ]
+    },
+    {
+      "id": "step_8",
+      "kind": "wait",
+      "label": "结束停顿",
+      "duration": 1.0
+    }
+  ]
+}

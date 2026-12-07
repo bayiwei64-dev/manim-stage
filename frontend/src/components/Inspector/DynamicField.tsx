@@ -1,0 +1,416 @@
+import React, { useState } from "react";
+import { Plus, X } from "lucide-react";
+import type { InspectorFieldSpec, SceneObject } from "../../core";
+import { ColorField } from "./ColorField";
+import { ExpressionField } from "./ExpressionField";
+import { LatexField } from "./LatexField";
+
+interface DynamicFieldProps {
+  field: InspectorFieldSpec;
+  value: unknown;
+  onChange: (value: unknown) => void;
+  allObjects: SceneObject[];
+  excludeObjectId?: string;
+}
+
+export const DynamicField: React.FC<DynamicFieldProps> = ({
+  field,
+  value,
+  onChange,
+  allObjects,
+  excludeObjectId,
+}) => {
+  const [tagDraft, setTagDraft] = useState("");
+  const hint =
+    ("helpText" in field && typeof field.helpText === "string"
+      ? field.helpText
+      : "hint" in field && typeof (field as { hint?: string }).hint === "string"
+      ? (field as { hint?: string }).hint
+      : "description" in field &&
+        typeof (field as { description?: string }).description === "string"
+      ? (field as { description?: string }).description
+      : undefined) ?? undefined;
+
+  const renderControl = () => {
+    switch (field.type) {
+      case "text": {
+        const strVal = typeof value === "string" ? value : "";
+        if (field.multiline) {
+          return (
+            <textarea
+              rows={field.rows ?? 2}
+              value={strVal}
+              onChange={(e) => onChange(e.target.value)}
+              placeholder={field.placeholder}
+              className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none resize-y"
+            />
+          );
+        }
+        return (
+          <input
+            type="text"
+            value={strVal}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={field.placeholder}
+            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+          />
+        );
+      }
+
+      case "latex": {
+        const strVal = typeof value === "string" ? value : "";
+        return (
+          <LatexField
+            value={strVal}
+            onChange={(v) => onChange(v)}
+            placeholder={field.placeholder}
+          />
+        );
+      }
+
+      case "expression": {
+        const strVal = typeof value === "string" ? value : "";
+        return (
+          <ExpressionField
+            value={strVal}
+            onChange={(v) => onChange(v)}
+            presets={field.presets}
+          />
+        );
+      }
+
+      case "color": {
+        const strVal = typeof value === "string" ? value : "#38BDF8";
+        return <ColorField value={strVal} onChange={(v) => onChange(v)} />;
+      }
+
+      case "number": {
+        const numVal = typeof value === "number" ? value : 0;
+        const min = "min" in field ? field.min : undefined;
+        const max = "max" in field ? field.max : undefined;
+        const step = ("step" in field && field.step) || 0.1;
+        return (
+          <input
+            type="number"
+            value={numVal}
+            min={min}
+            max={max}
+            step={step}
+            onChange={(e) => {
+              const parsed = Number(e.target.value);
+              if (!Number.isNaN(parsed)) onChange(parsed);
+            }}
+            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
+          />
+        );
+      }
+
+      case "slider": {
+        const numVal = typeof value === "number" ? value : 0;
+        const min = ("min" in field && field.min !== undefined ? field.min : 0) as number;
+        const max = ("max" in field && field.max !== undefined ? field.max : 10) as number;
+        const step = ("step" in field && field.step !== undefined ? field.step : 0.1) as number;
+        return (
+          <div className="flex items-center gap-2.5">
+            <input
+              type="range"
+              min={min}
+              max={max}
+              step={step}
+              value={numVal}
+              onChange={(e) => onChange(Number(e.target.value))}
+              className="flex-1 studio-slider"
+            />
+            <input
+              type="number"
+              min={min}
+              max={max}
+              step={step}
+              value={numVal}
+              onChange={(e) => {
+                const parsed = Number(e.target.value);
+                if (!Number.isNaN(parsed)) onChange(parsed);
+              }}
+              className="w-16 text-right rounded-md bg-[#0B1120] border border-slate-400/20 px-1.5 py-1 text-xs font-mono text-slate-100 outline-none focus:border-sky-400"
+            />
+          </div>
+        );
+      }
+
+      case "boolean": {
+        const checked = Boolean(value);
+        return (
+          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={checked}
+              onClick={() => onChange(!checked)}
+              className={`relative w-9 h-5 rounded-full transition-colors border ${
+                checked
+                  ? "bg-sky-500 border-sky-400"
+                  : "bg-slate-700 border-slate-600"
+              }`}
+            >
+              <span
+                className={`block w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
+                  checked ? "translate-x-4" : "translate-x-0.5"
+                }`}
+              />
+            </button>
+            <span className="text-xs text-slate-300">
+              {checked ? "已开启" : "已关闭"}
+            </span>
+          </label>
+        );
+      }
+
+      case "select": {
+        const strVal = typeof value === "string" ? value : "";
+        const options =
+          "options" in field && Array.isArray(field.options)
+            ? field.options
+            : [];
+        return (
+          <select
+            value={strVal}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+          >
+            {options.map((opt) => (
+              <option key={opt.value} value={opt.value} className="bg-[#131C31]">
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        );
+      }
+
+      case "vec2": {
+        const pair: [number, number] =
+          Array.isArray(value) && value.length >= 2
+            ? [Number(value[0]) || 0, Number(value[1]) || 0]
+            : [0, 0];
+        const axisLabels = field.labels ?? ["X", "Y"];
+        return (
+          <div className="grid grid-cols-2 gap-2">
+            {axisLabels.map((axis, idx) => (
+              <div
+                key={axis}
+                className="flex items-center gap-1.5 rounded-lg bg-[#0B1120] border border-slate-400/20 px-2 py-1"
+              >
+                <span className="text-[11px] font-mono text-sky-400 shrink-0">
+                  {axis}
+                </span>
+                <input
+                  type="number"
+                  step={field.step ?? 0.1}
+                  min={field.min}
+                  max={field.max}
+                  value={pair[idx]}
+                  onChange={(e) => {
+                    const next: [number, number] = [...pair];
+                    next[idx] = Number(e.target.value) || 0;
+                    onChange(next);
+                  }}
+                  className="w-full bg-transparent text-xs font-mono text-slate-100 outline-none text-right"
+                />
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case "range3": {
+        const tuple: [number, number, number] =
+          Array.isArray(value) && value.length >= 3
+            ? [
+                Number(value[0]) || 0,
+                Number(value[1]) || 1,
+                Number(value[2]) || 1,
+              ]
+            : [-5, 5, 1];
+        const labels = field.labels ?? ["最小", "最大", "步长"];
+        return (
+          <div className="grid grid-cols-3 gap-1.5">
+            {labels.map((lbl, idx) => (
+              <div key={lbl} className="space-y-0.5">
+                <span className="text-[10px] text-slate-500 block">{lbl}</span>
+                <input
+                  type="number"
+                  step={field.step ?? (idx === 2 ? 0.5 : 1)}
+                  value={tuple[idx]}
+                  onChange={(e) => {
+                    const next: [number, number, number] = [...tuple];
+                    next[idx] = Number(e.target.value);
+                    onChange(next);
+                  }}
+                  className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2 py-1 text-xs font-mono text-slate-100 outline-none text-center"
+                />
+              </div>
+            ))}
+          </div>
+        );
+      }
+
+      case "range2": {
+        const hasRange = Array.isArray(value) && value.length >= 2;
+        const pair: [number, number] = hasRange
+          ? [Number(value[0]) || 0, Number(value[1]) || 1]
+          : [-3, 3];
+        const labels = field.labels ?? ["起点 x₁", "终点 x₂"];
+        return (
+          <div className="space-y-1.5">
+            <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={hasRange}
+                onChange={(e) =>
+                  onChange(e.target.checked ? [-3, 3] : undefined)
+                }
+                className="accent-sky-400 rounded"
+              />
+              <span>自定义绘制区间（不勾选则跟随坐标轴范围）</span>
+            </label>
+            {hasRange && (
+              <div className="grid grid-cols-2 gap-2">
+                {labels.map((lbl, idx) => (
+                  <div key={lbl} className="space-y-0.5">
+                    <span className="text-[10px] text-slate-500 block">{lbl}</span>
+                    <input
+                      type="number"
+                      step={field.step ?? 0.5}
+                      value={pair[idx]}
+                      onChange={(e) => {
+                        const next: [number, number] = [...pair];
+                        next[idx] = Number(e.target.value);
+                        onChange(next);
+                      }}
+                      className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2 py-1 text-xs font-mono text-slate-100 outline-none text-center"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      case "stringList": {
+        const tags = Array.isArray(value)
+          ? value.filter((item): item is string => typeof item === "string")
+          : [];
+        const addTag = () => {
+          const trimmed = tagDraft.trim();
+          if (!trimmed) return;
+          if (!tags.includes(trimmed)) {
+            onChange([...tags, trimmed]);
+          }
+          setTagDraft("");
+        };
+        return (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={tagDraft}
+                onChange={(e) => setTagDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    addTag();
+                  }
+                }}
+                placeholder="输入需独立匹配的符号，如 x 或 ="
+                className="flex-1 rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
+              />
+              <button
+                type="button"
+                onClick={addTag}
+                className="p-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/30 transition-colors"
+                title="添加隔离片段"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {tags.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {tags.map((tag) => (
+                  <span
+                    key={tag}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-sky-500/15 text-sky-200 border border-sky-400/30"
+                  >
+                    {tag}
+                    <button
+                      type="button"
+                      onClick={() => onChange(tags.filter((t) => t !== tag))}
+                      className="text-sky-300/70 hover:text-rose-300"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
+            <p className="text-[10px] text-slate-400 leading-relaxed">
+              小贴士：填写公式中的公共符号（如 <code className="font-mono text-sky-300">x</code>、<code className="font-mono text-sky-300">=</code>、<code className="font-mono text-sky-300">\sin</code>），可以让「公式平滑变形」动画自动对齐相同部分！
+            </p>
+          </div>
+        );
+      }
+
+      case "objectRef": {
+        const strVal = typeof value === "string" ? value : "";
+        const allowed =
+          "allowedObjectTypes" in field && Array.isArray(field.allowedObjectTypes)
+            ? field.allowedObjectTypes
+            : "allowedTypes" in field &&
+              Array.isArray((field as { allowedTypes?: string[] }).allowedTypes)
+            ? (field as { allowedTypes?: string[] }).allowedTypes
+            : undefined;
+
+        const candidates = allObjects.filter((o) => {
+          if (excludeObjectId && o.id === excludeObjectId) return false;
+          if (allowed && allowed.length > 0 && !allowed.includes(o.type)) {
+            return false;
+          }
+          return true;
+        });
+
+        return (
+          <select
+            value={strVal}
+            onChange={(e) => onChange(e.target.value)}
+            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+          >
+            <option value="">-- 请选择关联对象 --</option>
+            {candidates.map((obj) => (
+              <option key={obj.id} value={obj.id} className="bg-[#131C31]">
+                {obj.name} ({obj.varName})
+              </option>
+            ))}
+          </select>
+        );
+      }
+
+      default:
+        return null;
+    }
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label className="text-xs font-medium text-slate-200">
+          {field.label}
+        </label>
+      </div>
+      {renderControl()}
+      {hint && field.type !== "stringList" && (
+        <p className="text-[11px] text-slate-400 leading-relaxed">{hint}</p>
+      )}
+    </div>
+  );
+};
