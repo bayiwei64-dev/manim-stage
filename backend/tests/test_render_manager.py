@@ -14,7 +14,12 @@ from app.config import ensure_work_dirs
 from app.models.env import EnvCheckResponse, EnvToolsMap, ToolCheckResult
 from app.models.render import RenderRequest
 from app.services.env_doctor import EnvDoctor
-from app.services.render_manager import RenderManager, compute_content_hash
+from app.services.render_manager import (
+    RenderManager,
+    compute_content_hash,
+    count_animation_steps,
+    parse_progress_from_log_line,
+)
 
 
 class _StubEnvDoctor(EnvDoctor):
@@ -273,3 +278,118 @@ def test_lru_cache_pruning(tmp_path: Path) -> None:
     remaining = sorted(p.stem for p in dirs.cache_dir.glob("*.mp4"))
     assert len(remaining) == 3
     assert set(remaining) == set(hashes[2:])
+
+
+def test_progress_parser_and_step_counting() -> None:
+    code = (
+        "from manim import *\n"
+        "class MultiStep(Scene):\n"
+        "    def construct(self):\n"
+        "        self.play(Create(Circle()))\n"
+        "        self.wait(0.5)\n"
+        "        self.play(FadeOut(Circle()))\n"
+        "        self.wait(1.0)\n"
+    )
+    assert count_animation_steps(code, "MultiStep") == 4
+
+    tex_m = parse_progress_from_log_line(
+        "INFO Writing \\sin(x) to C:\\work\\media\\Tex\\abc.tex",
+        current_progress=10,
+        total_steps=4,
+        output_format="mp4",
+    )
+    assert tex_m == (16, "正在排版 LaTeX 数学公式...")
+
+    a0 = parse_progress_from_log_line(
+        "INFO Animation 0 : Partial movie file written",
+        current_progress=16,
+        total_steps=4,
+        output_format="mp4",
+    )
+    assert a0 is not None
+    assert a0[1] == "正在渲染第 1/4 段动画..."
+    assert 18 <= a0[0] <= 40
+
+    a3 = parse_progress_from_log_line(
+        "INFO Animation 3 : Partial movie file written",
+        current_progress=a0[0],
+        total_steps=4,
+        output_format="mp4",
+    )
+    assert a3 is not None
+    assert a3[0] == 88
+    assert a3[1] == "正在渲染第 4/4 段动画..."
+
+    comb_mp4 = parse_progress_from_log_line(
+        "INFO Combining to Movie file.", current_progress=88, total_steps=4, output_format="mp4"
+    )
+    assert comb_mp4 == (94, "正在封装导出视频文件...")
+
+    comb_gif = parse_progress_from_log_line(
+        "INFO Combining to Movie file.", current_progress=88, total_steps=4, output_format="gif"
+    )
+    assert comb_gif == (94, "正在生成 GIF 动图...")
+
+
+def test_render_manager_aspect_ratio_cfg_and_gif_cache(tmp_path: Path) -> None:
+    dirs = ensure_work_dirs(tmp_path / "work_gif")
+    recorded_cmds: list[list[str]] = []
+
+    def _fake_popen(cmd: list[str], **kwargs) -> subprocess.Popen[str]:
+        recorded_cmds.append(list(cmd))
+        media_dir = cmd[cmd.index("--media_dir") + 1]
+        out_name = cmd[cmd.index("--output_file") + 1]
+        fmt = cmd[cmd.index("--format") + 1]
+        payload = b"GIF89aFAKE_GIF" if fmt == "gif" else b"\x00\x00\x00\x18ftypmp42FAKE"
+        script = (
+            "import pathlib\n"
+            f"out_dir = pathlib.Path({media_dir!r}) / 'videos' / 'scene' / '640p10'\n"
+            "out_dir.mkdir(parents=True, exist_ok=True)\n"
+            f"(out_dir / {out_name!r}).write_bytes({payload!r})\n"
+            "print('Animation 0 : Create(Circle)', flush=True)\n"
+            "print('Combining to Movie file.', flush=True)\n"
+        )
+        return subprocess.Popen([sys.executable, "-c", script], **kwargs)
+
+    manager = RenderManager(
+        work_dirs=dirs,
+        env_doctor=_StubEnvDoctor(dirs),
+        popen_factory=_fake_popen,
+    )
+
+    h_16_9 = compute_content_hash("x", "draft", "0.22.1", aspect_ratio="16:9", output_format="mp4")
+    h_9_16 = compute_content_hash("x", "draft", "0.22.1", aspect_ratio="9:16", output_format="mp4")
+    h_gif = compute_content_hash("x", "draft", "0.22.1", aspect_ratio="9:16", output_format="gif")
+    assert len({h_16_9, h_9_16, h_gif}) == 3
+
+    req = RenderRequest(
+        code="from manim import *\nclass VerticalGif(Scene):\n    def construct(self):\n        self.play(Create(Circle()))\n",
+        sceneClassName="VerticalGif",
+        quality="draft",
+        aspectRatio="9:16",
+        outputFormat="gif",
+    )
+    res = manager.submit(req)
+    assert res.outputFormat == "gif"
+    events = _collect_sse_events(manager, res.jobId)
+    assert events[-1][0] == "done"
+    assert events[-1][1]["outputFormat"] == "gif"
+    assert events[-1][1]["videoUrl"] == f"/api/media/{res.contentHash}.gif"
+    assert (dirs.cache_dir / f"{res.contentHash}.gif").is_file()
+
+    # Check CLI args: -c manim.cfg injected for 9:16, resolution 360,640, fps 10, format gif
+    cmd = recorded_cmds[0]
+    assert "-c" in cmd
+    assert cmd[cmd.index("--resolution") + 1] == "360,640"
+    assert cmd[cmd.index("--fps") + 1] == "10"
+    assert cmd[cmd.index("--format") + 1] == "gif"
+
+    # Second submit hits GIF L1 cache immediately
+    hit = manager.submit(req)
+    assert hit.status == "cached"
+    assert hit.cacheHit is True
+    assert hit.outputFormat == "gif"
+    assert hit.videoUrl == f"/api/media/{res.contentHash}.gif"
+    assert len(recorded_cmds) == 1
+
+    manager.shutdown()

@@ -638,5 +638,191 @@ describe("compileScene", () => {
       tex2,
     ]);
     expect(morph.params.toObjectId).toBe(tex2.id);
+
+    const brace = createDefaultObject("brace", [axes, plot, tex1, tex2]);
+    expect(brace.type).toBe("brace");
+    if (brace.type === "brace") {
+      expect(brace.props.targetId).toBe(tex2.id);
+    }
+  });
+
+  it("compiles all 4 v2 objects (dot, line, brace, number_line) and 3 new animations cleanly", () => {
+    const doc = createBaseDoc({
+      settings: {
+        sceneClassName: "V2FeaturesScene",
+        backgroundColor: "#0F172A",
+        aspectRatio: "9:16",
+      },
+      objects: [
+        // Bound dot deliberately declared BEFORE axes to test topological sorting!
+        {
+          id: "dot_bound",
+          name: "切点",
+          varName: "dot_bound",
+          type: "dot",
+          style: { color: "#FC6255", opacity: 1 },
+          props: { radius: 0.1, fillOpacity: 1, axesId: "axes_1", dataCoords: [1.5, -0.5] },
+        },
+        {
+          id: "dot_free",
+          name: "自由点",
+          varName: "dot_free",
+          type: "dot",
+          placement: { mode: "coordinates", x: 1, y: 2 },
+          style: { color: "#FACC15", opacity: 0.9 },
+          props: { radius: 0.12, fillOpacity: 1 },
+        },
+        {
+          id: "axes_1",
+          name: "坐标系",
+          varName: "axes_1",
+          type: "axes",
+          style: { color: "#94A3B8", opacity: 1 },
+          props: {
+            xRange: [-2, 2, 1],
+            yRange: [-2, 2, 1],
+            xLength: 3.4,
+            yLength: 3.4,
+            tips: true,
+            includeNumbers: false,
+          },
+        },
+        {
+          id: "line_solid",
+          name: "实线",
+          varName: "line_solid",
+          type: "line",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { start: [-1.5, 0], end: [1.5, 0], dashed: false, dashLength: 0.15, strokeWidth: 4 },
+        },
+        {
+          id: "line_dashed",
+          name: "虚线",
+          varName: "line_dashed",
+          type: "line",
+          style: { color: "#FACC15", opacity: 1 },
+          props: { start: [-1.5, 1], end: [1.5, 1], dashed: true, dashLength: 0.12, strokeWidth: 3 },
+        },
+        {
+          id: "num_line",
+          name: "旋转数轴",
+          varName: "num_line",
+          type: "number_line",
+          placement: { mode: "coordinates", x: 0, y: -2.2 },
+          style: { color: "#94A3B8", opacity: 1 },
+          props: {
+            xRange: [-3, 3, 1],
+            length: 3.6,
+            includeNumbers: true,
+            includeTip: true,
+            rotation: 90,
+          },
+        },
+        {
+          id: "brace_cn",
+          name: "中文大括号",
+          varName: "brace_cn",
+          type: "brace",
+          style: { color: "#FACC15", opacity: 1 },
+          props: {
+            targetId: "line_solid",
+            direction: "DOWN",
+            label: "长度区间",
+            labelIsLatex: false,
+            buff: 0.15,
+          },
+        },
+        {
+          id: "brace_tex",
+          name: "LaTeX 大括号",
+          varName: "brace_tex",
+          type: "brace",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: {
+            targetId: "line_dashed",
+            direction: "UP",
+            label: "L = 3",
+            labelIsLatex: true,
+            buff: 0.15,
+          },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            { id: "a1", objectId: "axes_1", type: "create", runTime: 1, easing: "smooth", params: {} },
+            { id: "a2", objectId: "dot_bound", type: "grow_from_center", runTime: 1, easing: "smooth", params: {} },
+            { id: "a3", objectId: "dot_free", type: "grow_from_center", runTime: 1, easing: "smooth", params: {} },
+            { id: "a4", objectId: "line_solid", type: "create", runTime: 1, easing: "smooth", params: {} },
+            { id: "a5", objectId: "line_dashed", type: "create", runTime: 1, easing: "smooth", params: {} },
+            { id: "a6", objectId: "num_line", type: "create", runTime: 1, easing: "smooth", params: {} },
+          ],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [
+            { id: "a7", objectId: "dot_bound", type: "scale", runTime: 1.4, easing: "linear", params: { factor: 1.8 } },
+            { id: "a8", objectId: "line_solid", type: "set_color", runTime: 0.9, easing: "smooth", params: { color: "#FACC15" } },
+          ],
+        },
+        {
+          id: "s3",
+          kind: "play",
+          actions: [
+            { id: "a9", objectId: "brace_cn", type: "fade_in", runTime: 0.8, easing: "smooth", params: {} },
+            { id: "a10", objectId: "brace_tex", type: "fade_in", runTime: 0.8, easing: "smooth", params: {} },
+          ],
+        },
+      ],
+    });
+
+    const res = compileScene(doc, { latexAvailable: true });
+    expect(res.hasErrors).toBe(false);
+    expect(res.diagnostics).toHaveLength(0);
+    expect(res.requiresLatex).toBe(true);
+
+    // 9:16 frame_width & frame_height emitted for standalone consistency
+    expect(res.code).toContain("config.frame_width = 4.5");
+    expect(res.code).toContain("config.frame_height = 8");
+
+    // Topological order: axes_1 emitted BEFORE dot_bound
+    expect(res.code.indexOf("axes_1 = Axes(")).toBeLessThan(
+      res.code.indexOf("dot_bound = Dot(point=axes_1.c2p(1.5, -0.5)"),
+    );
+    expect(res.code).toContain("dot_free.move_to([1, 2, 0])");
+    expect(res.code).toContain("line_solid = Line(start=[-1.5, 0, 0], end=[1.5, 0, 0]");
+    expect(res.code).toContain("line_dashed = DashedLine(start=[-1.5, 1, 0], end=[1.5, 1, 0], dash_length=0.12");
+    expect(res.code).toContain("num_line = NumberLine(x_range=[-3, 3, 1], length=3.6, include_numbers=True, include_tip=True, color=\"#94A3B8\", rotation=90 * DEGREES)");
+
+    // Lazy braces emitted AFTER s2 animations and right before s3
+    expect(res.code.indexOf("set_color")).toBeLessThan(res.code.indexOf("_brace_cn_shape = Brace(line_solid"));
+    // Non-LaTeX Chinese brace uses Pango Text + put_at_tip (never Brace.get_text -> Tex!)
+    expect(res.code).toContain('_brace_cn_label = Text("长度区间"');
+    expect(res.code).toContain("_brace_cn_shape.put_at_tip(_brace_cn_label)");
+    expect(res.code).toContain("brace_cn = VGroup(_brace_cn_shape, _brace_cn_label)");
+    // LaTeX brace uses get_tex
+    expect(res.code).toContain('_brace_tex_label = _brace_tex_shape.get_tex(r"L = 3")');
+
+    // New animations with per-action timing
+    expect(res.code).toContain("GrowFromCenter(dot_bound)");
+    expect(res.code).toContain("dot_bound.animate(run_time=1.4, rate_func=linear).scale(1.8)");
+    expect(res.code).toContain('line_solid.animate(run_time=0.9).set_color("#FACC15")');
+
+    // SourceMap line offset stays 100% exact even with config.frame_width header lines
+    const lines = res.code.split("\n");
+    const settingsEntry = findLinesByNodeId(res.sourceMap, "settings", "settings")!;
+    expect(lines[settingsEntry.startLine - 1]).toContain("self.camera.background_color");
+
+    // Safe LaTeX fallback when latexAvailable=false
+    const basic = compileScene(doc, { latexAvailable: false });
+    expect(basic.hasErrors).toBe(false);
+    expect(basic.requiresLatex).toBe(false);
+    expect(basic.code).toContain("include_numbers=False");
+    expect(basic.code).not.toContain(".get_tex(");
+    expect(basic.diagnostics.some((d) => d.code === "LATEX_FALLBACK_NUMBER_LINE_NUMBERS")).toBe(true);
+    expect(basic.diagnostics.some((d) => d.code === "LATEX_FALLBACK_BRACE_LABEL")).toBe(true);
   });
 });

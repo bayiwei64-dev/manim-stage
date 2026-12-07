@@ -316,6 +316,83 @@
               }
             }
           }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "dot" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["radius", "fillOpacity"],
+              "properties": {
+                "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+                "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
+                "axesId": { "type": "string" },
+                "dataCoords": { "$ref": "#/$defs/Vec2" }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "line" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["start", "end", "dashed", "dashLength", "strokeWidth"],
+              "properties": {
+                "start": { "$ref": "#/$defs/Vec2" },
+                "end": { "$ref": "#/$defs/Vec2" },
+                "dashed": { "type": "boolean" },
+                "dashLength": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
+                "strokeWidth": { "type": "number", "minimum": 0.5, "maximum": 20 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "brace" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["targetId", "direction", "label", "labelIsLatex", "buff"],
+              "properties": {
+                "targetId": { "type": "string" },
+                "direction": { "$ref": "#/$defs/Direction2D" },
+                "label": { "type": "string" },
+                "labelIsLatex": { "type": "boolean" },
+                "buff": { "type": "number", "minimum": 0, "maximum": 3 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "number_line" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "xRange",
+                "length",
+                "includeNumbers",
+                "includeTip",
+                "rotation"
+              ],
+              "properties": {
+                "xRange": { "$ref": "#/$defs/Range3" },
+                "length": { "type": "number", "exclusiveMinimum": 0, "maximum": 20 },
+                "includeNumbers": { "type": "boolean" },
+                "includeTip": { "type": "boolean" },
+                "rotation": { "type": "number", "minimum": -360, "maximum": 360 }
+              }
+            }
+          }
         }
       ]
     },
@@ -337,7 +414,10 @@
             "circumscribe",
             "move_to",
             "shift",
-            "fade_out"
+            "fade_out",
+            "grow_from_center",
+            "scale",
+            "set_color"
           ]
         },
         "runTime": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },

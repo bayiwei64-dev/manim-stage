@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
   AlertTriangle,
@@ -6,9 +6,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Copy,
   Eye,
   EyeOff,
   Film,
+  GripVertical,
+  Play,
   Plus,
   Sparkles,
   Trash2,
@@ -17,6 +20,7 @@ import {
 import {
   ANIMATION_LIST,
   animationRegistry,
+  computeTimelineSchedule,
   type AnimationType,
   type CompileResult,
 } from "../../core";
@@ -25,9 +29,43 @@ import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 
 interface TimelinePanelProps {
   compiled: CompileResult;
+  height?: number;
 }
 
-export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
+const ANIM_BADGE_CLASSES: Record<AnimationType, string> = {
+  write: "text-sky-300 bg-sky-500/15 border-sky-400/25",
+  create: "text-sky-300 bg-sky-500/15 border-sky-400/25",
+  fade_in: "text-emerald-300 bg-emerald-500/15 border-emerald-400/25",
+  grow_from_center: "text-emerald-300 bg-emerald-500/15 border-emerald-400/25",
+  transform_matching_tex:
+    "text-violet-300 bg-violet-500/15 border-violet-400/30",
+  indicate: "text-amber-300 bg-amber-500/15 border-amber-400/30",
+  circumscribe: "text-amber-300 bg-amber-500/15 border-amber-400/30",
+  move_to: "text-cyan-300 bg-cyan-500/15 border-cyan-400/25",
+  shift: "text-cyan-300 bg-cyan-500/15 border-cyan-400/25",
+  scale: "text-indigo-300 bg-indigo-500/15 border-indigo-400/30",
+  set_color: "text-fuchsia-300 bg-fuchsia-500/15 border-fuchsia-400/30",
+  fade_out: "text-rose-300 bg-rose-500/15 border-rose-400/30",
+};
+
+function formatCompactTime(sec: number): string {
+  const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
+  return `${safe.toFixed(1)}s`;
+}
+
+function formatClock(sec: number): string {
+  const safe = Number.isFinite(sec) && sec > 0 ? sec : 0;
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
+  const whole = Math.floor(s);
+  const tenth = Math.floor((s - whole) * 10);
+  return `${String(m).padStart(2, "0")}:${String(whole).padStart(2, "0")}.${tenth}`;
+}
+
+export const TimelinePanel: React.FC<TimelinePanelProps> = ({
+  compiled,
+  height,
+}) => {
   const objects = useSceneStore((s) => s.document.objects);
   const timeline = useSceneStore((s) => s.document.timeline);
   const addPlayStep = useSceneStore((s) => s.addPlayStep);
@@ -35,22 +73,42 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
   const updateStep = useSceneStore((s) => s.updateStep);
   const deleteStep = useSceneStore((s) => s.deleteStep);
   const moveStep = useSceneStore((s) => s.moveStep);
+  const reorderSteps = useSceneStore((s) => s.reorderSteps);
+  const duplicateStep = useSceneStore((s) => s.duplicateStep);
   const addActionToStep = useSceneStore((s) => s.addActionToStep);
   const deleteAction = useSceneStore((s) => s.deleteAction);
 
-  const { selection, selectAction, selectStep, showToast } = useWorkbenchStore();
+  const {
+    selection,
+    selectAction,
+    selectStep,
+    playbackTime,
+    requestSeek,
+    videoUrl,
+    showToast,
+  } = useWorkbenchStore();
 
   // Inline "+ 并行动画" composer state for a specific PlayStep card
   const [addingStepId, setAddingStepId] = useState<string | null>(null);
   const [draftObjectId, setDraftObjectId] = useState<string>("");
   const [draftAnimType, setDraftAnimType] = useState<AnimationType>("fade_in");
 
+  // HTML5 Drag-and-Drop reordering state
+  const [dragFromIndex, setDragFromIndex] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    index: number;
+    side: "before" | "after";
+  } | null>(null);
+
+  const rulerRef = useRef<HTMLDivElement | null>(null);
+  const isRulerScrubbingRef = useRef(false);
+
   const objById = useMemo(
     () => new Map(objects.map((o) => [o.id, o])),
     [objects]
   );
 
-  // Diagnostics grouped by actionId and stepId
+  // Diagnostics grouped by actionId
   const actionDiagMap = useMemo(() => {
     const map = new Map<string, "error" | "warning">();
     for (const d of compiled.diagnostics) {
@@ -63,18 +121,96 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
     return map;
   }, [compiled.diagnostics]);
 
-  const totalDuration = useMemo(() => {
-    let total = 0;
-    for (const step of timeline) {
-      if (step.disabled) continue;
-      if (step.kind === "wait") {
-        total += step.duration;
-      } else if (step.actions.length > 0) {
-        total += Math.max(...step.actions.map((a) => a.runTime));
+  // Exact timeline schedule synced with VideoPlayer
+  const schedule = useMemo(() => computeTimelineSchedule(timeline), [timeline]);
+  const totalDuration = schedule.totalDuration;
+
+  const scheduleByStepId = useMemo(
+    () => new Map(schedule.steps.map((s) => [s.stepId, s])),
+    [schedule.steps]
+  );
+
+  // Identify currently playing step from playbackTime
+  const activePlayingStepId = useMemo(() => {
+    if (totalDuration <= 0 || (!videoUrl && playbackTime <= 0)) return null;
+    for (const entry of schedule.steps) {
+      if (entry.disabled || entry.duration <= 0) continue;
+      if (playbackTime >= entry.startTime && playbackTime < entry.endTime) {
+        return entry.stepId;
       }
     }
-    return total;
-  }, [timeline]);
+    if (playbackTime >= totalDuration && totalDuration > 0) {
+      for (let i = schedule.steps.length - 1; i >= 0; i--) {
+        if (!schedule.steps[i].disabled && schedule.steps[i].duration > 0) {
+          return schedule.steps[i].stepId;
+        }
+      }
+    }
+    return null;
+  }, [schedule.steps, totalDuration, playbackTime, videoUrl]);
+
+  // Ruler tick marks (smart interval for clean legibility)
+  const rulerTicks = useMemo(() => {
+    if (totalDuration <= 0) return [0];
+    const step =
+      totalDuration <= 8
+        ? 1
+        : totalDuration <= 20
+        ? 2
+        : totalDuration <= 50
+        ? 5
+        : 10;
+    const ticks: number[] = [];
+    for (let t = 0; t <= totalDuration + 1e-6; t += step) {
+      ticks.push(Number(t.toFixed(2)));
+    }
+    const last = ticks[ticks.length - 1] ?? 0;
+    if (totalDuration - last > step * 0.45) {
+      ticks.push(Number(totalDuration.toFixed(1)));
+    }
+    return ticks;
+  }, [totalDuration]);
+
+  const playheadPct =
+    totalDuration > 0
+      ? Math.min(100, Math.max(0, (playbackTime / totalDuration) * 100))
+      : 0;
+
+  const seekFromRulerClientX = useCallback(
+    (clientX: number) => {
+      if (totalDuration <= 0) return;
+      const el = rulerRef.current;
+      if (!el) return;
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const frac = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+      requestSeek(Number((frac * totalDuration).toFixed(3)));
+    },
+    [totalDuration, requestSeek]
+  );
+
+  const handleRulerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (totalDuration <= 0) return;
+    e.preventDefault();
+    isRulerScrubbingRef.current = true;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    seekFromRulerClientX(e.clientX);
+  };
+
+  const handleRulerPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isRulerScrubbingRef.current) return;
+    seekFromRulerClientX(e.clientX);
+  };
+
+  const handleRulerPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isRulerScrubbingRef.current) return;
+    isRulerScrubbingRef.current = false;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+  };
 
   const handleOpenAddAction = (stepId: string) => {
     if (objects.length === 0) {
@@ -118,6 +254,67 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
     selectStep(id);
   };
 
+  const handleDuplicateStep = (stepId: string) => {
+    const newId = duplicateStep(stepId);
+    if (newId) {
+      selectStep(newId);
+      showToast("已复制动画步骤", "success");
+    }
+  };
+
+  const handleStepDragStart = (
+    e: React.DragEvent<HTMLDivElement>,
+    index: number
+  ) => {
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "SELECT")) {
+      e.preventDefault();
+      return;
+    }
+    setDragFromIndex(index);
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData("text/plain", String(index));
+  };
+
+  const handleStepDragOver = (
+    e: React.DragEvent<HTMLDivElement>,
+    index: number
+  ) => {
+    if (dragFromIndex === null) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const rect = e.currentTarget.getBoundingClientRect();
+    const side: "before" | "after" =
+      e.clientX < rect.left + rect.width / 2 ? "before" : "after";
+    setDropTarget((prev) =>
+      prev && prev.index === index && prev.side === side
+        ? prev
+        : { index, side }
+    );
+  };
+
+  const handleStepDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    if (dragFromIndex !== null && dropTarget !== null) {
+      let toIndex =
+        dropTarget.side === "before" ? dropTarget.index : dropTarget.index + 1;
+      if (dragFromIndex < toIndex) {
+        toIndex -= 1;
+      }
+      toIndex = Math.max(0, Math.min(timeline.length - 1, toIndex));
+      if (toIndex !== dragFromIndex) {
+        reorderSteps(dragFromIndex, toIndex);
+      }
+    }
+    setDragFromIndex(null);
+    setDropTarget(null);
+  };
+
+  const handleStepDragEnd = () => {
+    setDragFromIndex(null);
+    setDropTarget(null);
+  };
+
   const selectedDraftObject = objById.get(draftObjectId);
   const compatibleDraftAnims = ANIMATION_LIST.filter((a) => {
     if (!selectedDraftObject || !a.allowedObjectTypes) return true;
@@ -125,28 +322,42 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
   });
 
   return (
-    <section className="h-[220px] shrink-0 bg-[#0F172A] border-t border-slate-400/15 flex flex-col overflow-hidden select-none">
+    <section
+      style={height ? { height: `${height}px` } : undefined}
+      className={`${
+        height ? "" : "h-[224px]"
+      } shrink-0 bg-[#0F172A] border-t border-slate-400/15 flex flex-col overflow-hidden select-none`}
+    >
       {/* Timeline Header */}
-      <div className="h-10 shrink-0 px-4 border-b border-slate-400/10 bg-[#131C31]/75 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+      <div className="h-9 shrink-0 px-3.5 border-b border-slate-400/10 bg-[#131C31]/80 flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200 shrink-0">
             <Film className="w-3.5 h-3.5 text-sky-400" />
             <span>分步动画时间轴</span>
           </div>
-          <span className="text-[11px] text-slate-400">
-            共 <strong className="text-slate-200 font-mono">{timeline.length}</strong> 步
+          <span className="text-[11px] text-slate-400 hidden sm:inline shrink-0">
+            共{" "}
+            <strong className="text-slate-200 font-mono">
+              {timeline.length}
+            </strong>{" "}
+            步
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-amber-300 bg-amber-500/10 border border-amber-400/25 px-2 py-0.5 rounded-full">
-            <Clock className="w-3 h-3" />
-            预计总时长 {totalDuration.toFixed(1)}s
+          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-cyan-200 bg-cyan-500/10 border border-cyan-400/25 px-2 py-0.5 rounded-full tabular-nums shrink-0">
+            <Clock className="w-3 h-3 text-cyan-400" />
+            <span>{formatClock(playbackTime)}</span>
+            <span className="text-slate-500">/</span>
+            <span className="text-amber-300">{formatClock(totalDuration)}</span>
+          </span>
+          <span className="hidden xl:inline text-[10px] text-slate-500 truncate">
+            拖拽卡片可调整顺序 · 点击时间标尺或步骤时间戳直接跳转画面
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={handleAddPlayStep}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             添加动画步骤
@@ -154,19 +365,118 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
           <button
             type="button"
             onClick={handleAddWaitStep}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-medium bg-[#182235] hover:bg-[#1E2A42] text-amber-300 border border-amber-400/25 transition-colors"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-amber-300 border border-amber-400/25 transition-colors"
           >
             <Clock className="w-3.5 h-3.5" />
-            添加停顿 (Wait)
+            添加停顿
           </button>
         </div>
       </div>
 
-      {/* Horizontal Scrollable Step Cards */}
-      <div className="flex-1 overflow-x-auto overflow-y-hidden px-4 py-3 flex items-stretch gap-2.5">
+      {/* Top Proportional Time Ruler + Interactive Live Playhead */}
+      <div className="h-7 shrink-0 px-4 bg-[#0B1120]/90 border-b border-slate-400/10 flex items-center">
+        <div
+          ref={rulerRef}
+          onPointerDown={handleRulerPointerDown}
+          onPointerMove={handleRulerPointerMove}
+          onPointerUp={handleRulerPointerUp}
+          title={
+            totalDuration > 0
+              ? "点击或拖拽时间标尺跳转视频播放进度"
+              : "添加动画步骤后可拖拽时间标尺"
+          }
+          className={`relative w-full h-full flex flex-col justify-between py-0.5 touch-none ${
+            totalDuration > 0 ? "cursor-ew-resize" : "opacity-50"
+          }`}
+        >
+          {/* Tick labels */}
+          <div className="relative h-3 text-[9px] font-mono text-slate-500 pointer-events-none">
+            {rulerTicks.map((t) => {
+              const pct =
+                totalDuration > 0
+                  ? Math.min(100, Math.max(0, (t / totalDuration) * 100))
+                  : 0;
+              return (
+                <span
+                  key={t}
+                  style={{
+                    left: `${pct}%`,
+                    transform:
+                      pct <= 2
+                        ? "translateX(0%)"
+                        : pct >= 98
+                        ? "translateX(-100%)"
+                        : "translateX(-50%)",
+                  }}
+                  className="absolute top-0 whitespace-nowrap"
+                >
+                  {Number.isInteger(t) ? `${t}s` : `${t.toFixed(1)}s`}
+                </span>
+              );
+            })}
+          </div>
+
+          {/* Proportional Step Duration Strip */}
+          <div className="relative h-2 w-full rounded-full bg-slate-800/90 overflow-hidden flex gap-[1px]">
+            {totalDuration > 0 ? (
+              schedule.steps.map((entry, idx) => {
+                if (entry.disabled || entry.duration <= 0) return null;
+                const step = timeline[idx];
+                const widthPct = (entry.duration / totalDuration) * 100;
+                const isPlaying = entry.stepId === activePlayingStepId;
+                const isSel =
+                  (selection.kind === "step" || selection.kind === "action") &&
+                  selection.stepId === entry.stepId;
+                const isWait = step?.kind === "wait";
+                return (
+                  <div
+                    key={entry.stepId}
+                    style={{ width: `${widthPct}%` }}
+                    className={`h-full transition-colors ${
+                      isPlaying
+                        ? "bg-cyan-400/80"
+                        : isSel
+                        ? isWait
+                          ? "bg-amber-400/70"
+                          : "bg-sky-400/65"
+                        : isWait
+                        ? "bg-amber-500/35"
+                        : "bg-sky-500/35"
+                    }`}
+                  />
+                );
+              })
+            ) : (
+              <div className="w-full h-full bg-slate-800/60" />
+            )}
+          </div>
+
+          {/* Live Playhead Needle */}
+          {totalDuration > 0 && (
+            <div
+              style={{ left: `${playheadPct}%` }}
+              className="absolute top-0 bottom-0 -translate-x-1/2 pointer-events-none z-10 flex flex-col items-center"
+            >
+              <div className="w-2.5 h-2 rounded-b-sm bg-cyan-400 shadow-[0_0_8px_rgba(34,211,238,0.95)]" />
+              <div className="w-[1.5px] flex-1 bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.85)]" />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Horizontal Scrollable Step Cards with Drag-and-Drop Reordering */}
+      <div
+        className="flex-1 min-h-0 overflow-x-auto overflow-y-hidden px-3.5 py-2 flex items-stretch gap-2.5"
+        onDragOver={(e) => {
+          if (dragFromIndex !== null) e.preventDefault();
+        }}
+        onDrop={handleStepDrop}
+      >
         {timeline.length === 0 ? (
-          <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 text-xs text-slate-400 gap-2">
-            <span>时间轴还是空的 — 点击右上角「添加动画步骤」或从左侧添加积木即可开始编排。</span>
+          <div className="flex-1 flex flex-col items-center justify-center rounded-xl border border-dashed border-slate-700 text-xs text-slate-400 gap-2 px-4 text-center">
+            <span>
+              时间轴还是空的 — 点击右上角「添加动画步骤」或从左侧添加积木即可开始编排。
+            </span>
           </div>
         ) : (
           timeline.map((step, index) => {
@@ -174,32 +484,83 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
               (selection.kind === "step" || selection.kind === "action") &&
               selection.stepId === step.id;
             const isPlay = step.kind === "play";
-            const stepDuration = isPlay
+            const sched = scheduleByStepId.get(step.id);
+            const stepDuration = sched
+              ? sched.duration
+              : isPlay
               ? step.actions.length > 0
                 ? Math.max(...step.actions.map((a) => a.runTime))
                 : 0
               : step.duration;
 
+            const isPlayingThisStep = step.id === activePlayingStepId;
+            const stepProgressPct =
+              isPlayingThisStep && sched && sched.duration > 0
+                ? Math.min(
+                    100,
+                    Math.max(
+                      0,
+                      ((playbackTime - sched.startTime) / sched.duration) * 100
+                    )
+                  )
+                : 0;
+
+            const isDraggingThis = dragFromIndex === index;
+            const showDropBefore =
+              dropTarget?.index === index &&
+              dropTarget.side === "before" &&
+              dragFromIndex !== null &&
+              dragFromIndex !== index &&
+              dragFromIndex !== index - 1;
+            const showDropAfter =
+              dropTarget?.index === index &&
+              dropTarget.side === "after" &&
+              dragFromIndex !== null &&
+              dragFromIndex !== index &&
+              dragFromIndex !== index + 1;
+
             return (
               <React.Fragment key={step.id}>
                 <div
+                  draggable
+                  onDragStart={(e) => handleStepDragStart(e, index)}
+                  onDragOver={(e) => handleStepDragOver(e, index)}
+                  onDragEnd={handleStepDragEnd}
                   onClick={() => selectStep(step.id)}
-                  className={`relative shrink-0 rounded-xl border flex flex-col transition-all ${
-                    isPlay ? "w-[258px]" : "w-[172px]"
-                  } ${
+                  className={`relative shrink-0 rounded-xl border flex flex-col transition-all overflow-visible ${
+                    isPlay ? "w-[262px]" : "w-[178px]"
+                  } ${isDraggingThis ? "opacity-40 scale-[0.98]" : ""} ${
                     step.disabled
                       ? "opacity-50 bg-[#0B1120]/70 border-slate-700/60"
+                      : isPlayingThisStep
+                      ? "bg-[#12243B] border-cyan-400/80 shadow-[0_0_18px_rgba(34,211,238,0.22)]"
                       : isStepSelected
-                      ? "bg-[#162137] border-sky-400/55 shadow-lg shadow-sky-500/10"
-                      : "bg-[#131C31] border-slate-400/15 hover:border-slate-400/30"
+                      ? "bg-[#162137] border-sky-400/60 shadow-lg shadow-sky-500/10"
+                      : "bg-[#131C31] border-slate-400/15 hover:border-slate-400/35"
                   }`}
                 >
+                  {/* Crisp Cyan Drop Indicator Lines */}
+                  {showDropBefore && (
+                    <div className="absolute -left-[7px] top-1 bottom-1 w-[3px] rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.95)] pointer-events-none z-20" />
+                  )}
+                  {showDropAfter && (
+                    <div className="absolute -right-[7px] top-1 bottom-1 w-[3px] rounded-full bg-cyan-400 shadow-[0_0_10px_rgba(34,211,238,0.95)] pointer-events-none z-20" />
+                  )}
+
                   {/* Step Card Header */}
-                  <div className="px-2.5 py-1.5 border-b border-slate-400/10 flex items-center justify-between gap-1">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                  <div className="px-2 py-1 border-b border-slate-400/10 flex items-center justify-between gap-1">
+                    <div className="flex items-center gap-1 min-w-0 flex-1">
                       <span
-                        className={`shrink-0 text-[10px] font-mono font-bold px-1.5 py-0.2 rounded ${
-                          isPlay
+                        title="拖拽调整步骤顺序"
+                        className="text-slate-500 hover:text-slate-300 cursor-grab active:cursor-grabbing shrink-0"
+                      >
+                        <GripVertical className="w-3 h-3" />
+                      </span>
+                      <span
+                        className={`shrink-0 text-[10px] font-mono font-bold px-1 py-0.2 rounded ${
+                          isPlayingThisStep
+                            ? "bg-cyan-400/25 text-cyan-200"
+                            : isPlay
                             ? "bg-sky-500/20 text-sky-300"
                             : "bg-amber-500/20 text-amber-300"
                         }`}
@@ -208,7 +569,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                       </span>
                       <input
                         type="text"
-                        value={step.label ?? (isPlay ? `步骤 ${index + 1}` : "停顿")}
+                        draggable={false}
+                        value={
+                          step.label ?? (isPlay ? `步骤 ${index + 1}` : "停顿")
+                        }
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) =>
                           updateStep(step.id, { label: e.target.value })
@@ -217,7 +581,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                       />
                     </div>
 
-                    {/* Step Mini Actions: Move Left/Right, Toggle Enable, Delete */}
+                    {/* Step Mini Actions: Move Left/Right, Duplicate, Toggle Enable, Delete */}
                     <div
                       className="flex items-center gap-0.5 shrink-0"
                       onClick={(e) => e.stopPropagation()}
@@ -229,7 +593,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                         title="前移一步"
                         className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/60 disabled:opacity-25"
                       >
-                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <ChevronLeft className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
@@ -238,7 +602,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                         title="后移一步"
                         className="p-0.5 rounded text-slate-400 hover:text-slate-100 hover:bg-slate-700/60 disabled:opacity-25"
                       >
-                        <ChevronRight className="w-3.5 h-3.5" />
+                        <ChevronRight className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateStep(step.id)}
+                        title="复制此步骤"
+                        className="p-0.5 rounded text-slate-400 hover:text-sky-300 hover:bg-slate-700/60"
+                      >
+                        <Copy className="w-3 h-3" />
                       </button>
                       <button
                         type="button"
@@ -267,10 +639,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
 
                   {/* Step Card Body */}
                   {isPlay ? (
-                    <div className="flex-1 min-h-0 p-2 flex flex-col justify-between gap-1.5 overflow-hidden">
+                    <div className="flex-1 min-h-0 px-2 py-1.5 flex flex-col justify-between gap-1 overflow-hidden">
                       <div className="flex-1 overflow-y-auto space-y-1 pr-0.5">
                         {step.actions.length === 0 ? (
-                          <div className="text-[11px] text-slate-500 text-center py-3">
+                          <div className="text-[11px] text-slate-500 text-center py-2">
                             暂无动画，点击下方添加
                           </div>
                         ) : (
@@ -282,6 +654,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                               selection.stepId === step.id &&
                               selection.actionId === act.id;
                             const diagSev = actionDiagMap.get(act.id);
+                            const badgeCls =
+                              ANIM_BADGE_CLASSES[act.type] ??
+                              "text-sky-300 bg-sky-500/15 border-sky-400/25";
 
                             return (
                               <div
@@ -299,7 +674,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                                     selectAction(step.id, act.id);
                                   }
                                 }}
-                                className={`group flex items-center justify-between gap-1.5 px-2 py-1.5 rounded-lg border text-[11px] cursor-pointer transition-colors ${
+                                className={`group flex items-center justify-between gap-1 px-1.5 py-1 rounded-lg border text-[11px] cursor-pointer transition-colors ${
                                   isActSelected
                                     ? "bg-sky-500/20 border-sky-400/55 text-white"
                                     : "bg-[#0B1120]/85 border-slate-400/15 hover:border-slate-400/35 text-slate-200"
@@ -309,13 +684,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                                   <span
                                     className="w-2 h-2 rounded-full shrink-0"
                                     style={{
-                                      backgroundColor: obj?.style.color ?? "#64748B",
+                                      backgroundColor:
+                                        obj?.style.color ?? "#64748B",
                                     }}
                                   />
-                                  <span className="font-medium truncate max-w-[82px]">
+                                  <span className="font-medium truncate max-w-[76px]">
                                     {obj?.name ?? "已删除对象"}
                                   </span>
-                                  <span className="text-sky-300/90 truncate">
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded border text-[10px] truncate ${badgeCls}`}
+                                  >
                                     {animDesc?.displayName ?? act.type}
                                   </span>
                                 </div>
@@ -348,11 +726,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                         )}
                       </div>
 
-                      {/* "+ 并行动画" composer or button */}
+                      {/* "+ 并行动画" composer or bottom bar with click-to-seek timestamp */}
                       {addingStepId === step.id ? (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="rounded-lg bg-[#0B1120] border border-sky-400/40 p-1.5 space-y-1.5"
+                          className="rounded-lg bg-[#0B1120] border border-sky-400/40 p-1.5 space-y-1"
                         >
                           <div className="grid grid-cols-2 gap-1">
                             <select
@@ -369,7 +747,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                             <select
                               value={draftAnimType}
                               onChange={(e) =>
-                                setDraftAnimType(e.target.value as AnimationType)
+                                setDraftAnimType(
+                                  e.target.value as AnimationType
+                                )
                               }
                               className="bg-[#131C31] text-[11px] text-slate-200 border border-slate-600/50 rounded px-1 py-0.5 outline-none"
                             >
@@ -398,40 +778,79 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                           </div>
                         </div>
                       ) : (
-                        <div className="flex items-center justify-between pt-0.5">
+                        <div className="flex items-center justify-between gap-1 pt-0.5">
                           <button
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleOpenAddAction(step.id);
                             }}
-                            className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300 font-medium transition-colors"
+                            className="inline-flex items-center gap-0.5 text-[11px] text-sky-400 hover:text-sky-300 font-medium transition-colors"
                           >
                             <Plus className="w-3 h-3" />
                             并行动画
                           </button>
-                          <span className="text-[10px] font-mono text-slate-500">
-                            {stepDuration.toFixed(1)}s
-                          </span>
+
+                          {sched && !sched.disabled && sched.duration > 0 ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                requestSeek(sched.startTime);
+                              }}
+                              title={`点击跳转至本步起点 ${sched.startTime.toFixed(1)}s`}
+                              className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-mono text-[10px] transition-colors ${
+                                isPlayingThisStep
+                                  ? "bg-cyan-500/25 text-cyan-200 border border-cyan-400/40"
+                                  : "bg-[#0B1120]/80 text-slate-400 hover:text-cyan-200 hover:bg-cyan-500/15 border border-slate-700/70"
+                              }`}
+                            >
+                              <Play className="w-2.5 h-2.5 fill-current" />
+                              {formatCompactTime(sched.startTime)}–
+                              {formatCompactTime(sched.endTime)}
+                            </button>
+                          ) : (
+                            <span className="text-[10px] font-mono text-slate-500">
+                              {stepDuration.toFixed(1)}s
+                            </span>
+                          )}
                         </div>
                       )}
                     </div>
                   ) : (
                     /* Wait Step Body */
                     <div
-                      className="flex-1 p-2.5 flex flex-col justify-between"
+                      className="flex-1 min-h-0 px-2.5 py-1.5 flex flex-col justify-between gap-1"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="flex items-center justify-center gap-1.5 py-2 text-amber-300">
-                        <Clock className="w-4 h-4" />
-                        <span className="text-base font-mono font-bold">
-                          {step.duration.toFixed(1)}s
-                        </span>
+                      <div className="flex items-center justify-between gap-1">
+                        <div className="flex items-center gap-1 text-amber-300">
+                          <Clock className="w-3.5 h-3.5" />
+                          <span className="text-sm font-mono font-bold">
+                            {step.duration.toFixed(1)}s
+                          </span>
+                        </div>
+                        {sched && !sched.disabled && sched.duration > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => requestSeek(sched.startTime)}
+                            title={`点击跳转至 ${sched.startTime.toFixed(1)}s`}
+                            className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-mono text-[9px] transition-colors ${
+                              isPlayingThisStep
+                                ? "bg-cyan-500/25 text-cyan-200 border border-cyan-400/40"
+                                : "bg-[#0B1120]/80 text-slate-400 hover:text-cyan-200 border border-slate-700/70"
+                            }`}
+                          >
+                            <Play className="w-2 h-2 fill-current" />
+                            {formatCompactTime(sched.startTime)}
+                          </button>
+                        )}
                       </div>
 
-                      <div className="space-y-1.5">
+                      <div className="space-y-1">
                         <input
                           type="range"
+                          draggable={false}
                           min={0.2}
                           max={5}
                           step={0.1}
@@ -464,6 +883,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
                       </div>
                     </div>
                   )}
+
+                  {/* Animated Playhead Progress Fill Bar inside currently playing step */}
+                  {isPlayingThisStep && (
+                    <div className="h-[3px] w-full bg-slate-800/80 rounded-b-xl overflow-hidden shrink-0">
+                      <div
+                        className="h-full bg-gradient-to-r from-cyan-400 via-sky-300 to-cyan-300 transition-[width] duration-75"
+                        style={{ width: `${stepProgressPct}%` }}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Flow connector arrow between steps */}
@@ -482,18 +911,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({ compiled }) => {
           <button
             type="button"
             onClick={handleAddPlayStep}
-            className="w-28 flex-1 rounded-xl border border-dashed border-slate-600/70 hover:border-sky-400/60 bg-[#131C31]/40 hover:bg-sky-500/10 text-slate-400 hover:text-sky-300 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors"
+            className="w-24 flex-1 rounded-xl border border-dashed border-slate-600/70 hover:border-sky-400/60 bg-[#131C31]/40 hover:bg-sky-500/10 text-slate-400 hover:text-sky-300 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors"
           >
             <Sparkles className="w-3.5 h-3.5" />
-            + 动画步骤
+            + 动画
           </button>
           <button
             type="button"
             onClick={handleAddWaitStep}
-            className="w-28 flex-1 rounded-xl border border-dashed border-slate-600/70 hover:border-amber-400/60 bg-[#131C31]/40 hover:bg-amber-500/10 text-slate-400 hover:text-amber-300 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors"
+            className="w-24 flex-1 rounded-xl border border-dashed border-slate-600/70 hover:border-amber-400/60 bg-[#131C31]/40 hover:bg-amber-500/10 text-slate-400 hover:text-amber-300 text-[11px] font-medium flex items-center justify-center gap-1 transition-colors"
           >
             <Clock className="w-3.5 h-3.5" />
-            + 停顿 Wait
+            + 停顿
           </button>
         </div>
       </div>

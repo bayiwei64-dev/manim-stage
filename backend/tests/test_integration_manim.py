@@ -243,3 +243,116 @@ def test_real_manim_mathtex_and_latex_error_parsing(tmp_path: Path) -> None:
         assert snap["error"]["lineNumber"] == 5
         assert "Undefined control sequence" in snap["error"]["detail"]
         assert "未定义命令" in snap["error"]["title"]
+
+
+def test_real_manim_vertical_9_16_and_gif_export(tmp_path: Path) -> None:
+    """Render real 9:16 vertical MP4 (360x640 square-pixel) and 1:1 GIF export via live Manim CE."""
+    import shutil
+    import subprocess
+    from app.config import build_subprocess_env
+
+    work_dirs = ensure_work_dirs(tmp_path / "live_aspect_gif_work")
+    app = create_app(work_dirs=work_dirs)
+
+    with TestClient(app) as client:
+        env = client.get("/api/env?refresh=true").json()
+        if not env["readyForBasic"]:
+            pytest.skip("Local Manim/FFmpeg environment is not ready")
+
+        code = (
+            "from manim import *\n\n"
+            "class VerticalAndGifScene(Scene):\n"
+            "    def construct(self):\n"
+            '        self.camera.background_color = "#0F172A"\n'
+            '        c = Circle(radius=1.0, color="#38BDF8")\n'
+            '        d = Dot(color="#FACC15")\n'
+            "        self.play(GrowFromCenter(c), FadeIn(d), run_time=0.4)\n"
+            "        self.wait(0.2)\n"
+        )
+
+        # 1) 9:16 vertical MP4 render
+        v_submit = client.post(
+            "/api/render",
+            json={
+                "code": code,
+                "sceneClassName": "VerticalAndGifScene",
+                "quality": "draft",
+                "aspectRatio": "9:16",
+                "outputFormat": "mp4",
+            },
+        )
+        assert v_submit.status_code == 200
+        v_job = v_submit.json()
+        assert v_job["outputFormat"] == "mp4"
+        v_sse = ""
+        with client.stream("GET", f"/api/render/{v_job['jobId']}/events") as stream:
+            for chunk in stream.iter_text():
+                v_sse += chunk
+        assert "event: done" in v_sse
+        assert "正在渲染第 1/2 段动画..." in v_sse
+
+        v_mp4 = client.get(f"/api/media/{v_job['contentHash']}.mp4")
+        assert v_mp4.status_code == 200
+        assert v_mp4.headers["content-type"] == "video/mp4"
+        assert b"ftyp" in v_mp4.content[:64]
+
+        # Verify exact 360x640 video dimensions via ffprobe
+        sub_env = build_subprocess_env()
+        ffprobe = shutil.which("ffprobe", path=sub_env["PATH"])
+        if ffprobe:
+            cached_mp4 = work_dirs.cache_dir / f"{v_job['contentHash']}.mp4"
+            probe = subprocess.run(
+                [
+                    ffprobe,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "v:0",
+                    "-show_entries",
+                    "stream=width,height",
+                    "-of",
+                    "csv=p=0:s=x",
+                    str(cached_mp4),
+                ],
+                capture_output=True,
+                text=True,
+                env=sub_env,
+                timeout=10,
+            )
+            assert probe.returncode == 0
+            assert probe.stdout.strip() == "360x640"
+
+        # 2) 1:1 GIF export render
+        g_submit = client.post(
+            "/api/render",
+            json={
+                "code": code,
+                "sceneClassName": "VerticalAndGifScene",
+                "quality": "draft",
+                "aspectRatio": "1:1",
+                "outputFormat": "gif",
+            },
+        )
+        assert g_submit.status_code == 200
+        g_job = g_submit.json()
+        assert g_job["outputFormat"] == "gif"
+        g_sse = ""
+        with client.stream("GET", f"/api/render/{g_job['jobId']}/events") as stream:
+            for chunk in stream.iter_text():
+                g_sse += chunk
+        assert "event: done" in g_sse
+        assert f"/api/media/{g_job['contentHash']}.gif" in g_sse
+
+        g_res = client.get(f"/api/media/{g_job['contentHash']}.gif")
+        assert g_res.status_code == 200
+        assert g_res.headers["content-type"] == "image/gif"
+        assert g_res.content[:6] in (b"GIF89a", b"GIF87a")
+
+        # 3) Cache stats & clear endpoints cover both MP4 and GIF
+        stats = client.get("/api/media/cache/stats").json()
+        assert stats["count"] == 2
+        assert stats["totalBytes"] > 2000
+
+        cleared = client.delete("/api/media/cache").json()
+        assert cleared["deletedCount"] == 2
+        assert cleared["freedBytes"] == stats["totalBytes"]

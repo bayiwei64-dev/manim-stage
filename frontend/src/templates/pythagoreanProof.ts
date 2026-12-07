@@ -5,7 +5,7 @@ export const pythagoreanProofTemplate: TemplateDescriptor = {
   title: "勾股定理公式推导",
   description:
     "多步公式演变教学模板：通过连续 TransformMatchingTex 展示勾股定理移项开方过程，并用 Circumscribe 圈选最终结论与几何批注。",
-  category: "公式推导",
+  category: "数学推导",
   tags: ["公式推导", "需 LaTeX", "勾股定理", "多步变形"],
   requiresLatex: true,
   document: {

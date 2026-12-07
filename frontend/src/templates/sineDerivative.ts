@@ -5,7 +5,7 @@ export const sineDerivativeTemplate: TemplateDescriptor = {
   title: "正弦函数与导数推导",
   description:
     "微积分经典教学模板：联动绘制 sin(x) 与导数 cos(x) 曲线，并通过 TransformMatchingTex 实现公式平滑变形与高亮框强调。",
-  category: "微积分",
+  category: "数学推导",
   tags: ["微积分", "需 LaTeX", "公式变形", "函数图像"],
   requiresLatex: true,
   document: {

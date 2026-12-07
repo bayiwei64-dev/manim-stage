@@ -5,9 +5,14 @@ export * from "./ir/schema";
 // Constants (color swatches, LaTeX snippets, easing & category labels)
 export * from "./constants";
 
-// Registry Pattern (Objects & Animations)
+// Registry Pattern (12 Objects & 12 Animations)
 export * from "./registry/types";
 export * from "./registry";
+
+// 100x UX Helper Utilities
+export { autoIsolateLatexTokens } from "./helpers/latexTokens";
+export { computeTimelineSchedule } from "./helpers/timelineSchedule";
+export { getFrameBounds } from "./helpers/frameBounds";
 
 // Codegen, Expression Sanitizer, Validator, SourceMap
 export {

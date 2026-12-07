@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { RenderQuality } from "../core";
+import type { AspectRatio, RenderQuality } from "../core";
 import { DEFAULT_TEMPLATE_ID } from "../templates";
 import {
   cancelRender,
@@ -7,9 +7,21 @@ import {
   recheckEnvStatus,
   submitRender,
   subscribeRenderEvents,
+  triggerMediaDownload,
   type EnvReport,
+  type OutputFormat,
   type RenderError,
 } from "../services/api";
+
+const ONBOARDING_STORAGE_KEY = "manim-studio:onboarding-dismissed:v1";
+
+function readOnboardingDismissed(): boolean {
+  try {
+    return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export type SelectionTarget =
   | { kind: "object"; objectId: string }
@@ -18,7 +30,7 @@ export type SelectionTarget =
   | { kind: "settings" };
 
 export type InspectorTab = "object" | "animation" | "scene";
-export type StageMode = "video" | "code";
+export type StageView = "canvas" | "video" | "split" | "code";
 export type RenderStatus =
   | "idle"
   | "queued"
@@ -33,9 +45,16 @@ export interface ToastMessage {
   tone: "info" | "success" | "warning" | "error";
 }
 
+export interface SeekRequest {
+  time: number;
+  nonce: number;
+}
+
 let activeUnsubscribeSse: (() => void) | null = null;
+let gifUnsubscribeSse: (() => void) | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
 let toastCounter = 0;
+let seekNonceCounter = 0;
 
 function cleanupSse() {
   if (activeUnsubscribeSse) {
@@ -44,14 +63,36 @@ function cleanupSse() {
   }
 }
 
+function cleanupGifSse() {
+  if (gifUnsubscribeSse) {
+    gifUnsubscribeSse();
+    gifUnsubscribeSse = null;
+  }
+}
+
 export interface WorkbenchState {
   // Selection & Navigation
   selection: SelectionTarget;
   activeInspectorTab: InspectorTab;
-  stageMode: StageMode;
+  stageView: StageView;
   showSchematicOverlay: boolean;
   showLogDrawer: boolean;
   activeTemplateId: string;
+  focusMode: boolean;
+  autoRender: boolean;
+
+  // Video / Timeline Playback Sync
+  playbackTime: number;
+  seekRequest: SeekRequest | null;
+
+  // Formula Derivation Wizard
+  deriveTargetObjectId: string | null;
+
+  // Modals & Onboarding
+  templateGalleryOpen: boolean;
+  projectsModalOpen: boolean;
+  shortcutsModalOpen: boolean;
+  onboardingDismissed: boolean;
 
   // Code Free-Edit Mode
   codeEditUnlocked: boolean;
@@ -66,11 +107,13 @@ export interface WorkbenchState {
   renderStage: string;
   renderLogs: string[];
   videoUrl: string | null;
+  lastOutputFormat: OutputFormat;
   lastRenderedCode: string | null;
   lastRenderDurationMs: number | null;
   lastRenderCacheHit: boolean;
   renderError: RenderError | null;
   highlightedErrorLine: number | null;
+  gifExporting: boolean;
 
   // Env Doctor
   envReport: EnvReport | null;
@@ -87,14 +130,28 @@ export interface WorkbenchState {
   selectStep: (stepId: string) => void;
   selectSettings: () => void;
   setActiveInspectorTab: (tab: InspectorTab) => void;
-  setStageMode: (mode: StageMode) => void;
+  setStageView: (view: StageView) => void;
   setShowSchematicOverlay: (show: boolean) => void;
   setShowLogDrawer: (show: boolean) => void;
   setActiveTemplateId: (id: string) => void;
+  setFocusMode: (focus: boolean) => void;
+  toggleFocusMode: () => void;
+  setAutoRender: (enabled: boolean) => void;
+
+  setPlaybackTime: (t: number) => void;
+  requestSeek: (t: number) => void;
+
+  openDeriveWizard: (objectId: string | null) => void;
+
+  setTemplateGalleryOpen: (open: boolean) => void;
+  setProjectsModalOpen: (open: boolean) => void;
+  setShortcutsModalOpen: (open: boolean) => void;
+  dismissOnboarding: () => void;
 
   unlockCodeEdit: (initialCode: string) => void;
   setCustomCode: (code: string) => void;
   restoreVisualSync: () => void;
+  resetForDocumentSwitch: () => void;
 
   setQuality: (quality: RenderQuality) => void;
   setDisableCache: (disable: boolean) => void;
@@ -108,6 +165,15 @@ export interface WorkbenchState {
     code: string;
     sceneClassName: string;
     requiresLatex: boolean;
+    aspectRatio?: AspectRatio;
+    outputFormat?: OutputFormat;
+  }) => Promise<void>;
+  exportGif: (params: {
+    code: string;
+    sceneClassName: string;
+    requiresLatex: boolean;
+    aspectRatio?: AspectRatio;
+    filename: string;
   }) => Promise<void>;
   stopRender: () => Promise<void>;
 
@@ -118,10 +184,22 @@ export interface WorkbenchState {
 export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   selection: { kind: "settings" },
   activeInspectorTab: "object",
-  stageMode: "video",
+  stageView: "canvas",
   showSchematicOverlay: false,
   showLogDrawer: false,
   activeTemplateId: DEFAULT_TEMPLATE_ID,
+  focusMode: false,
+  autoRender: false,
+
+  playbackTime: 0,
+  seekRequest: null,
+
+  deriveTargetObjectId: null,
+
+  templateGalleryOpen: false,
+  projectsModalOpen: false,
+  shortcutsModalOpen: false,
+  onboardingDismissed: readOnboardingDismissed(),
 
   codeEditUnlocked: false,
   customCode: null,
@@ -134,11 +212,13 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   renderStage: "",
   renderLogs: [],
   videoUrl: null,
+  lastOutputFormat: "mp4",
   lastRenderedCode: null,
   lastRenderDurationMs: null,
   lastRenderCacheHit: false,
   renderError: null,
   highlightedErrorLine: null,
+  gifExporting: false,
 
   envReport: null,
   envLoading: false,
@@ -148,34 +228,76 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
   toast: null,
 
   selectObject: (objectId) =>
-    set({
+    set((state) => ({
       selection: { kind: "object", objectId },
       activeInspectorTab: "object",
-    }),
+      deriveTargetObjectId:
+        state.deriveTargetObjectId === objectId ? state.deriveTargetObjectId : null,
+    })),
 
   selectAction: (stepId, actionId) =>
     set({
       selection: { kind: "action", stepId, actionId },
       activeInspectorTab: "animation",
+      deriveTargetObjectId: null,
     }),
 
   selectStep: (stepId) =>
     set({
       selection: { kind: "step", stepId },
       activeInspectorTab: "animation",
+      deriveTargetObjectId: null,
     }),
 
   selectSettings: () =>
     set({
       selection: { kind: "settings" },
       activeInspectorTab: "scene",
+      deriveTargetObjectId: null,
     }),
 
   setActiveInspectorTab: (tab) => set({ activeInspectorTab: tab }),
-  setStageMode: (mode) => set({ stageMode: mode }),
+  setStageView: (view) => set({ stageView: view }),
   setShowSchematicOverlay: (show) => set({ showSchematicOverlay: show }),
   setShowLogDrawer: (show) => set({ showLogDrawer: show }),
   setActiveTemplateId: (id) => set({ activeTemplateId: id }),
+  setFocusMode: (focus) => set({ focusMode: focus }),
+  toggleFocusMode: () => set((s) => ({ focusMode: !s.focusMode })),
+  setAutoRender: (enabled) => set({ autoRender: enabled }),
+
+  setPlaybackTime: (t) => set({ playbackTime: Math.max(0, t) }),
+  requestSeek: (t) => {
+    seekNonceCounter += 1;
+    set({
+      playbackTime: Math.max(0, t),
+      seekRequest: { time: Math.max(0, t), nonce: seekNonceCounter },
+    });
+  },
+
+  openDeriveWizard: (objectId) => {
+    if (!objectId) {
+      set({ deriveTargetObjectId: null });
+      return;
+    }
+    set({
+      selection: { kind: "object", objectId },
+      activeInspectorTab: "object",
+      deriveTargetObjectId: objectId,
+      focusMode: false,
+    });
+  },
+
+  setTemplateGalleryOpen: (open) => set({ templateGalleryOpen: open }),
+  setProjectsModalOpen: (open) => set({ projectsModalOpen: open }),
+  setShortcutsModalOpen: (open) => set({ shortcutsModalOpen: open }),
+  dismissOnboarding: () => {
+    try {
+      window.localStorage.setItem(ONBOARDING_STORAGE_KEY, "1");
+    } catch {
+      // ignore storage errors
+    }
+    set({ onboardingDismissed: true });
+  },
 
   unlockCodeEdit: (initialCode) =>
     set({
@@ -190,6 +312,38 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       codeEditUnlocked: false,
       customCode: null,
     }),
+
+  resetForDocumentSwitch: () => {
+    const { activeJobId, renderStatus } = get();
+    cleanupSse();
+    cleanupGifSse();
+    if (
+      activeJobId &&
+      (renderStatus === "queued" || renderStatus === "running")
+    ) {
+      void cancelRender(activeJobId);
+    }
+    set({
+      codeEditUnlocked: false,
+      customCode: null,
+      renderStatus: "idle",
+      activeJobId: null,
+      renderProgress: 0,
+      renderStage: "",
+      renderLogs: [],
+      videoUrl: null,
+      lastOutputFormat: "mp4",
+      lastRenderedCode: null,
+      lastRenderDurationMs: null,
+      lastRenderCacheHit: false,
+      renderError: null,
+      highlightedErrorLine: null,
+      gifExporting: false,
+      playbackTime: 0,
+      seekRequest: null,
+      deriveTargetObjectId: null,
+    });
+  },
 
   setQuality: (quality) => set({ quality }),
   setDisableCache: (disable) => set({ disableCache: disable }),
@@ -222,11 +376,16 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
   },
 
-  startRender: async ({ code, sceneClassName, requiresLatex }) => {
+  startRender: async ({
+    code,
+    sceneClassName,
+    requiresLatex,
+    aspectRatio = "16:9",
+    outputFormat = "mp4",
+  }) => {
     const state = get();
     cleanupSse();
 
-    // If a previous job is still running, cancel it cleanly
     if (
       state.activeJobId &&
       (state.renderStatus === "queued" || state.renderStatus === "running")
@@ -248,6 +407,8 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       code,
       sceneClassName,
       quality: state.quality,
+      aspectRatio,
+      outputFormat,
       requiresLatex,
       disableCache: state.disableCache,
     });
@@ -265,19 +426,23 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     }
 
     const { jobId, status, cacheHit, videoUrl, durationMs } = result.data;
+    const doneFormat = result.data.outputFormat ?? outputFormat;
 
     if (status === "cached" && videoUrl) {
+      const nextView = get().stageView === "canvas" ? "video" : get().stageView;
       set({
         renderStatus: "done",
         activeJobId: jobId,
         renderProgress: 100,
         renderStage: "命中本地缓存，极速就绪",
         videoUrl,
+        lastOutputFormat: doneFormat,
         lastRenderedCode: code,
         lastRenderDurationMs: durationMs ?? 0,
         lastRenderCacheHit: cacheHit,
         renderError: null,
         highlightedErrorLine: null,
+        stageView: nextView,
       });
       get().showToast("命中本地渲染缓存，0 秒极速预览！", "success");
       return;
@@ -312,17 +477,20 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       onDone: (evt) => {
         if (get().activeJobId !== evt.jobId) return;
         cleanupSse();
+        const nextView = get().stageView === "canvas" ? "video" : get().stageView;
         set({
           renderStatus: "done",
           activeJobId: null,
           renderProgress: 100,
           renderStage: "渲染完成",
           videoUrl: evt.videoUrl,
+          lastOutputFormat: evt.outputFormat ?? outputFormat,
           lastRenderedCode: code,
           lastRenderDurationMs: evt.durationMs,
           lastRenderCacheHit: evt.cacheHit,
           renderError: null,
           highlightedErrorLine: null,
+          stageView: nextView,
         });
         const sec = (evt.durationMs / 1000).toFixed(1);
         get().showToast(`渲染完成（耗时 ${sec}s）`, "success");
@@ -363,6 +531,83 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
     });
   },
 
+  exportGif: async ({
+    code,
+    sceneClassName,
+    requiresLatex,
+    aspectRatio = "16:9",
+    filename,
+  }) => {
+    if (get().gifExporting) return;
+    cleanupGifSse();
+    set({ gifExporting: true });
+    get().showToast("正在生成高清 GIF 动图，请稍候...", "info");
+
+    const quality = get().quality;
+    const gifQuality: RenderQuality =
+      quality === "hd1080" ? "hd720" : quality;
+
+    const result = await submitRender({
+      code,
+      sceneClassName,
+      quality: gifQuality,
+      aspectRatio,
+      outputFormat: "gif",
+      requiresLatex,
+      disableCache: get().disableCache,
+    });
+
+    if (!result.ok) {
+      set({
+        gifExporting: false,
+        renderError: result.error,
+        highlightedErrorLine: result.error.lineNumber,
+      });
+      get().showToast(`GIF 导出失败：${result.error.title}`, "error");
+      return;
+    }
+
+    const safeName = filename.endsWith(".gif") ? filename : `${filename}.gif`;
+
+    if (result.data.status === "cached" && result.data.videoUrl) {
+      set({ gifExporting: false });
+      triggerMediaDownload(result.data.videoUrl, safeName);
+      get().showToast("GIF 动图已就绪（命中缓存），开始下载！", "success");
+      return;
+    }
+
+    gifUnsubscribeSse = subscribeRenderEvents(result.data.jobId, {
+      onDone: (evt) => {
+        cleanupGifSse();
+        set({ gifExporting: false });
+        triggerMediaDownload(evt.videoUrl, safeName);
+        get().showToast(
+          `GIF 动图生成完成（${(evt.durationMs / 1000).toFixed(1)}s），已开始下载！`,
+          "success"
+        );
+      },
+      onError: (evt) => {
+        cleanupGifSse();
+        set({
+          gifExporting: false,
+          renderError: evt.error,
+          highlightedErrorLine: evt.error.lineNumber,
+        });
+        get().showToast(`GIF 导出失败：${evt.error.title}`, "error");
+      },
+      onCancelled: () => {
+        cleanupGifSse();
+        set({ gifExporting: false });
+        get().showToast("GIF 导出已取消", "info");
+      },
+      onConnectionError: (err) => {
+        cleanupGifSse();
+        set({ gifExporting: false, renderError: err });
+        get().showToast("GIF 导出连接中断，请重试", "error");
+      },
+    });
+  },
+
   stopRender: async () => {
     const jobId = get().activeJobId;
     cleanupSse();
@@ -388,7 +633,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set, get) => ({
       if (get().toast?.id === id) {
         set({ toast: null });
       }
-    }, 3200);
+    }, 3400);
   },
 
   dismissToast: () => {

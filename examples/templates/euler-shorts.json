@@ -1,0 +1,298 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "scene-euler-shorts",
+    "title": "欧拉公式之美（9:16 竖屏短视频）",
+    "description": "9:16 竖屏复平面单位圆与欧拉恒等式公式推导演示"
+  },
+  "settings": {
+    "sceneClassName": "EulerShortsScene",
+    "backgroundColor": "#0F172A",
+    "aspectRatio": "9:16",
+    "defaultFont": ""
+  },
+  "objects": [
+    {
+      "id": "title_1",
+      "name": "竖屏主标题",
+      "varName": "title",
+      "type": "text",
+      "placement": { "mode": "edge", "edge": "UP", "buff": 0.45 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "欧拉公式之美",
+        "fontSize": 34,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "subtitle_1",
+      "name": "副标题",
+      "varName": "subtitle",
+      "type": "text",
+      "placement": {
+        "mode": "next_to",
+        "targetId": "title_1",
+        "direction": "DOWN",
+        "buff": 0.18
+      },
+      "style": { "color": "#94A3B8", "opacity": 1 },
+      "props": {
+        "content": "复平面上的单位圆",
+        "fontSize": 20,
+        "weight": "NORMAL"
+      }
+    },
+    {
+      "id": "axes_1",
+      "name": "复平面坐标轴",
+      "varName": "axes_1",
+      "type": "axes",
+      "placement": { "mode": "coordinates", "x": 0, "y": 0.55 },
+      "style": { "color": "#64748B", "opacity": 1 },
+      "props": {
+        "xRange": [-1.5, 1.5, 1],
+        "yRange": [-1.5, 1.5, 1],
+        "xLength": 3.4,
+        "yLength": 3.4,
+        "tips": true,
+        "includeNumbers": false
+      }
+    },
+    {
+      "id": "unit_circle",
+      "name": "复平面单位圆",
+      "varName": "unit_circle",
+      "type": "circle",
+      "placement": { "mode": "coordinates", "x": 0, "y": 0.55 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "radius": 1.1333,
+        "fillOpacity": 0.1,
+        "strokeWidth": 3.5
+      }
+    },
+    {
+      "id": "radius_arrow",
+      "name": "旋转半径向量",
+      "varName": "radius_arrow",
+      "type": "arrow",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "start": [0, 0.55],
+        "end": [0.801, 1.351],
+        "buff": 0,
+        "strokeWidth": 3.5
+      }
+    },
+    {
+      "id": "euler_dot",
+      "name": "复数点 e^(iθ)",
+      "varName": "euler_dot",
+      "type": "dot",
+      "style": { "color": "#FC6255", "opacity": 1 },
+      "props": {
+        "radius": 0.1,
+        "fillOpacity": 1,
+        "axesId": "axes_1",
+        "dataCoords": [0.707, 0.707]
+      }
+    },
+    {
+      "id": "minus_one_dot",
+      "name": "实轴终点 -1",
+      "varName": "minus_one_dot",
+      "type": "dot",
+      "style": { "color": "#83C167", "opacity": 1 },
+      "props": {
+        "radius": 0.1,
+        "fillOpacity": 1,
+        "axesId": "axes_1",
+        "dataCoords": [-1, 0]
+      }
+    },
+    {
+      "id": "formula_euler",
+      "name": "欧拉公式",
+      "varName": "formula_euler",
+      "type": "math_tex",
+      "placement": { "mode": "coordinates", "x": 0, "y": -2.0 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "latex": "e^{i\\theta} = \\cos\\theta + i\\sin\\theta",
+        "fontSize": 30,
+        "substringsToIsolate": ["+", "="]
+      }
+    },
+    {
+      "id": "formula_identity",
+      "name": "欧拉恒等式",
+      "varName": "formula_identity",
+      "type": "math_tex",
+      "placement": { "mode": "coordinates", "x": 0, "y": -2.0 },
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "latex": "e^{i\\pi} + 1 = 0",
+        "fontSize": 42,
+        "substringsToIsolate": ["+", "="]
+      }
+    },
+    {
+      "id": "caption_pi",
+      "name": "底部提示",
+      "varName": "caption_pi",
+      "type": "text",
+      "placement": { "mode": "edge", "edge": "DOWN", "buff": 0.55 },
+      "style": { "color": "#83C167", "opacity": 1 },
+      "props": {
+        "content": "当 θ = π 时，抵达实轴 -1",
+        "fontSize": 20,
+        "weight": "BOLD"
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "id": "step_1",
+      "kind": "play",
+      "label": "竖屏标题淡入",
+      "actions": [
+        {
+          "id": "act_1",
+          "objectId": "title_1",
+          "type": "fade_in",
+          "runTime": 0.8,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.25 }
+        },
+        {
+          "id": "act_2",
+          "objectId": "subtitle_1",
+          "type": "fade_in",
+          "runTime": 0.8,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.2 }
+        }
+      ]
+    },
+    {
+      "id": "step_2",
+      "kind": "play",
+      "label": "绘制复平面与单位圆",
+      "actions": [
+        {
+          "id": "act_3",
+          "objectId": "axes_1",
+          "type": "create",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_4",
+          "objectId": "unit_circle",
+          "type": "create",
+          "runTime": 1.2,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_3",
+      "kind": "play",
+      "label": "展示复数点与欧拉公式",
+      "actions": [
+        {
+          "id": "act_5",
+          "objectId": "radius_arrow",
+          "type": "create",
+          "runTime": 1.3,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_6",
+          "objectId": "euler_dot",
+          "type": "grow_from_center",
+          "runTime": 1.3,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_7",
+          "objectId": "formula_euler",
+          "type": "write",
+          "runTime": 1.3,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_4",
+      "kind": "wait",
+      "label": "停顿观察",
+      "duration": 0.7
+    },
+    {
+      "id": "step_5",
+      "kind": "play",
+      "label": "标出 θ = π 处的 -1 点",
+      "actions": [
+        {
+          "id": "act_8",
+          "objectId": "minus_one_dot",
+          "type": "grow_from_center",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_9",
+          "objectId": "caption_pi",
+          "type": "fade_in",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": { "shift": "UP", "shiftDistance": 0.2 }
+        }
+      ]
+    },
+    {
+      "id": "step_6",
+      "kind": "play",
+      "label": "变形得到欧拉恒等式",
+      "actions": [
+        {
+          "id": "act_10",
+          "objectId": "formula_euler",
+          "type": "transform_matching_tex",
+          "runTime": 1.4,
+          "easing": "smooth",
+          "params": { "toObjectId": "formula_identity" }
+        }
+      ]
+    },
+    {
+      "id": "step_7",
+      "kind": "play",
+      "label": "圈选强调上帝公式",
+      "actions": [
+        {
+          "id": "act_11",
+          "objectId": "formula_identity",
+          "type": "circumscribe",
+          "runTime": 1.1,
+          "easing": "smooth",
+          "params": { "color": "#FACC15", "shape": "rectangle", "buff": 0.16 }
+        }
+      ]
+    },
+    {
+      "id": "step_8",
+      "kind": "wait",
+      "label": "结尾定格",
+      "duration": 1.0
+    }
+  ]
+}

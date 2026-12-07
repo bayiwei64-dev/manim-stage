@@ -10,6 +10,10 @@ export const objectTypeSchema = z.enum([
   "rectangle",
   "arrow",
   "surrounding_rectangle",
+  "dot",
+  "line",
+  "brace",
+  "number_line",
 ]);
 
 export const animationTypeSchema = z.enum([
@@ -22,6 +26,9 @@ export const animationTypeSchema = z.enum([
   "move_to",
   "shift",
   "fade_out",
+  "grow_from_center",
+  "scale",
+  "set_color",
 ]);
 
 export const direction2DSchema = z.enum(["UP", "DOWN", "LEFT", "RIGHT"]);
@@ -145,6 +152,37 @@ export const surroundingRectanglePropsSchema = z.object({
   fillOpacity: z.number().finite().min(0).max(1),
 });
 
+export const dotPropsSchema = z.object({
+  radius: z.number().finite().positive("点半径必须大于 0").max(2),
+  fillOpacity: z.number().finite().min(0).max(1),
+  axesId: z.string().optional(),
+  dataCoords: vec2Schema.optional(),
+});
+
+export const linePropsSchema = z.object({
+  start: vec2Schema,
+  end: vec2Schema,
+  dashed: z.boolean(),
+  dashLength: z.number().finite().positive("虚线长度必须大于 0").max(2),
+  strokeWidth: z.number().finite().min(0.5).max(20),
+});
+
+export const bracePropsSchema = z.object({
+  targetId: z.string(),
+  direction: direction2DSchema,
+  label: z.string(),
+  labelIsLatex: z.boolean(),
+  buff: z.number().finite().min(0).max(3),
+});
+
+export const numberLinePropsSchema = z.object({
+  xRange: range3Schema,
+  length: z.number().finite().positive("数轴长度必须大于 0").max(20),
+  includeNumbers: z.boolean(),
+  includeTip: z.boolean(),
+  rotation: z.number().finite().min(-360).max(360),
+});
+
 const baseObjectFields = {
   id: z.string().min(1, "对象 ID 不能为空"),
   name: z.string().min(1, "对象名称不能为空"),
@@ -201,6 +239,30 @@ export const surroundingRectangleObjectSchema = z.object({
   props: surroundingRectanglePropsSchema,
 });
 
+export const dotObjectSchema = z.object({
+  ...baseObjectFields,
+  type: z.literal("dot"),
+  props: dotPropsSchema,
+});
+
+export const lineObjectSchema = z.object({
+  ...baseObjectFields,
+  type: z.literal("line"),
+  props: linePropsSchema,
+});
+
+export const braceObjectSchema = z.object({
+  ...baseObjectFields,
+  type: z.literal("brace"),
+  props: bracePropsSchema,
+});
+
+export const numberLineObjectSchema = z.object({
+  ...baseObjectFields,
+  type: z.literal("number_line"),
+  props: numberLinePropsSchema,
+});
+
 export const sceneObjectSchema = z.discriminatedUnion("type", [
   mathTexObjectSchema,
   textObjectSchema,
@@ -210,6 +272,10 @@ export const sceneObjectSchema = z.discriminatedUnion("type", [
   rectangleObjectSchema,
   arrowObjectSchema,
   surroundingRectangleObjectSchema,
+  dotObjectSchema,
+  lineObjectSchema,
+  braceObjectSchema,
+  numberLineObjectSchema,
 ]);
 
 export const timelineActionSchema = z.object({

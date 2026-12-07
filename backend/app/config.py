@@ -22,6 +22,8 @@ CACHE_MAX_FILES = 60
 CACHE_MAX_BYTES = 500 * 1024 * 1024  # 500 MiB
 
 QualityName = Literal["draft", "preview", "hd720", "hd1080"]
+AspectRatio = Literal["16:9", "9:16", "1:1"]
+OutputFormat = Literal["mp4", "gif"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +33,21 @@ class QualityPreset:
     width: int
     height: int
     fps: int
+    timeout_seconds: int
+    is_preview: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RenderProfile:
+    quality: QualityName
+    aspect_ratio: AspectRatio
+    output_format: OutputFormat
+    width: int
+    height: int
+    resolution: str
+    fps: int
+    frame_width: float
+    frame_height: float
     timeout_seconds: int
     is_preview: bool
 
@@ -73,6 +90,69 @@ QUALITY_PRESETS: dict[QualityName, QualityPreset] = {
         is_preview=False,
     ),
 }
+
+# Square-pixel Manim logical frame bounds (frame_height=8.0 across all aspect ratios)
+ASPECT_RATIO_FRAMES: dict[AspectRatio, tuple[float, float]] = {
+    "16:9": (16.0 / 9.0 * 8.0, 8.0),
+    "9:16": (4.5, 8.0),
+    "1:1": (8.0, 8.0),
+}
+
+# (width, height, fps) matrix keyed by (aspect_ratio, quality)
+RESOLUTION_MATRIX: dict[AspectRatio, dict[QualityName, tuple[int, int, int]]] = {
+    "16:9": {
+        "draft": (640, 360, 12),
+        "preview": (854, 480, 15),
+        "hd720": (1280, 720, 30),
+        "hd1080": (1920, 1080, 60),
+    },
+    "9:16": {
+        "draft": (360, 640, 12),
+        "preview": (480, 854, 15),
+        "hd720": (720, 1280, 30),
+        "hd1080": (1080, 1920, 60),
+    },
+    "1:1": {
+        "draft": (480, 480, 12),
+        "preview": (600, 600, 15),
+        "hd720": (720, 720, 30),
+        "hd1080": (1080, 1080, 60),
+    },
+}
+
+GIF_FPS_CAPS: dict[QualityName, int] = {
+    "draft": 10,
+    "preview": 12,
+    "hd720": 15,
+    "hd1080": 15,
+}
+
+
+def resolve_render_profile(
+    quality: QualityName,
+    aspect_ratio: AspectRatio = "16:9",
+    output_format: OutputFormat = "mp4",
+) -> RenderProfile:
+    """Resolve pixel resolution, fps, logical frame size, and timeout for a render request."""
+    base_preset = QUALITY_PRESETS[quality]
+    width, height, preset_fps = RESOLUTION_MATRIX[aspect_ratio][quality]
+    frame_width, frame_height = ASPECT_RATIO_FRAMES[aspect_ratio]
+    fps = min(preset_fps, GIF_FPS_CAPS[quality]) if output_format == "gif" else preset_fps
+    # GIF exports run in the export queue so rapid preview edits never cancel an active GIF export
+    is_preview = base_preset.is_preview and output_format == "mp4"
+    return RenderProfile(
+        quality=quality,
+        aspect_ratio=aspect_ratio,
+        output_format=output_format,
+        width=width,
+        height=height,
+        resolution=f"{width},{height}",
+        fps=fps,
+        frame_width=frame_width,
+        frame_height=frame_height,
+        timeout_seconds=base_preset.timeout_seconds,
+        is_preview=is_preview,
+    )
 
 
 @dataclass(frozen=True, slots=True)

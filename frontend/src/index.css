@@ -106,3 +106,34 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
   transform: scale(1.15);
   background: #7dd3fc;
 }
+
+/* Smooth pane resize grips */
+.studio-resizer-x {
+  width: 4px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  background: transparent;
+  transition: background-color 0.15s ease;
+  position: relative;
+  z-index: 20;
+}
+
+.studio-resizer-x:hover,
+.studio-resizer-x.studio-resizer-active {
+  background: rgba(56, 189, 248, 0.55);
+}
+
+.studio-resizer-y {
+  height: 4px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  background: transparent;
+  transition: background-color 0.15s ease;
+  position: relative;
+  z-index: 20;
+}
+
+.studio-resizer-y:hover,
+.studio-resizer-y.studio-resizer-active {
+  background: rgba(56, 189, 248, 0.55);
+}

@@ -9,16 +9,23 @@ import { circumscribeDescriptor } from "./animations/circumscribe";
 import { createDescriptor } from "./animations/create";
 import { fadeInDescriptor } from "./animations/fadeIn";
 import { fadeOutDescriptor } from "./animations/fadeOut";
+import { growFromCenterDescriptor } from "./animations/growFromCenter";
 import { indicateDescriptor } from "./animations/indicate";
 import { moveToDescriptor } from "./animations/moveTo";
+import { scaleDescriptor } from "./animations/scale";
+import { setColorDescriptor } from "./animations/setColor";
 import { shiftDescriptor } from "./animations/shift";
 import { transformMatchingTexDescriptor } from "./animations/transformMatchingTex";
 import { writeDescriptor } from "./animations/write";
 import { arrowDescriptor } from "./objects/arrow";
 import { axesDescriptor } from "./objects/axes";
+import { braceDescriptor } from "./objects/brace";
 import { circleDescriptor } from "./objects/circle";
+import { dotDescriptor } from "./objects/dot";
 import { functionPlotDescriptor } from "./objects/functionPlot";
+import { lineDescriptor } from "./objects/line";
 import { mathTexDescriptor } from "./objects/mathTex";
+import { numberLineDescriptor } from "./objects/numberLine";
 import { rectangleDescriptor } from "./objects/rectangle";
 import { surroundingRectangleDescriptor } from "./objects/surroundingRectangle";
 import { textDescriptor } from "./objects/text";
@@ -30,10 +37,14 @@ export const objectRegistry: Record<ObjectType, ObjectDescriptor<any, any>> = {
   text: textDescriptor,
   axes: axesDescriptor,
   function_plot: functionPlotDescriptor,
+  number_line: numberLineDescriptor,
   circle: circleDescriptor,
   rectangle: rectangleDescriptor,
+  dot: dotDescriptor,
+  line: lineDescriptor,
   arrow: arrowDescriptor,
   surrounding_rectangle: surroundingRectangleDescriptor,
+  brace: braceDescriptor,
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -42,10 +53,14 @@ export const OBJECT_LIST: ObjectDescriptor<any, any>[] = [
   textDescriptor,
   axesDescriptor,
   functionPlotDescriptor,
+  numberLineDescriptor,
   circleDescriptor,
   rectangleDescriptor,
+  dotDescriptor,
+  lineDescriptor,
   arrowDescriptor,
   surroundingRectangleDescriptor,
+  braceDescriptor,
 ];
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -53,11 +68,14 @@ export const animationRegistry: Record<AnimationType, AnimationDescriptor<any>> 
   write: writeDescriptor,
   create: createDescriptor,
   fade_in: fadeInDescriptor,
+  grow_from_center: growFromCenterDescriptor,
   transform_matching_tex: transformMatchingTexDescriptor,
   indicate: indicateDescriptor,
   circumscribe: circumscribeDescriptor,
+  set_color: setColorDescriptor,
   move_to: moveToDescriptor,
   shift: shiftDescriptor,
+  scale: scaleDescriptor,
   fade_out: fadeOutDescriptor,
 };
 
@@ -66,11 +84,14 @@ export const ANIMATION_LIST: AnimationDescriptor<any>[] = [
   writeDescriptor,
   createDescriptor,
   fadeInDescriptor,
+  growFromCenterDescriptor,
   transformMatchingTexDescriptor,
   indicateDescriptor,
   circumscribeDescriptor,
+  setColorDescriptor,
   moveToDescriptor,
   shiftDescriptor,
+  scaleDescriptor,
   fadeOutDescriptor,
 ];
 
@@ -114,7 +135,8 @@ let actionSeqCounter = 1;
 /**
  * Creates a ready-to-use default SceneObject with unique id, Chinese name,
  * sanitized unique Python varName, and smart reference auto-linking for
- * `function_plot` (links first `axes`) and `surrounding_rectangle` (links last suitable object).
+ * `function_plot` (links first `axes`), `surrounding_rectangle` and `brace`
+ * (links last suitable non-lazy object).
  */
 export function createDefaultObject(
   type: ObjectType,
@@ -127,23 +149,16 @@ export function createDefaultObject(
 
   const id = nextUniqueId(descriptor.defaultVarPrefix, existingIds);
   const name = nextUniqueDisplayName(descriptor.defaultNamePrefix, existingNames);
-  const varName = sanitizeIdentifier(
-    `${descriptor.defaultVarPrefix}_1`,
-    descriptor.defaultVarPrefix,
-    existingVars,
-  );
 
-  // If `varName` ended up as `<prefix>_1_2`, make numbering cleaner when creating sequentially
   const cleanVarName = (() => {
-    const baseVars = new Set(existingObjects.map((o) => o.varName));
     let n = 1;
-    while (baseVars.has(`${descriptor.defaultVarPrefix}_${n}`)) {
+    while (existingVars.has(`${descriptor.defaultVarPrefix}_${n}`)) {
       n += 1;
     }
     return sanitizeIdentifier(
       `${descriptor.defaultVarPrefix}_${n}`,
       descriptor.defaultVarPrefix,
-      baseVars,
+      existingVars,
     );
   })();
 
@@ -154,10 +169,13 @@ export function createDefaultObject(
     if (firstAxes) {
       props.axesId = firstAxes.id;
     }
-  } else if (type === "surrounding_rectangle") {
+  } else if (type === "surrounding_rectangle" || type === "brace") {
     const candidate = [...existingObjects]
       .reverse()
-      .find((obj) => obj.type !== "surrounding_rectangle");
+      .find(
+        (obj) =>
+          obj.type !== "surrounding_rectangle" && obj.type !== "brace",
+      );
     if (candidate) {
       props.targetId = candidate.id;
     }
@@ -166,7 +184,7 @@ export function createDefaultObject(
   const base = {
     id,
     name,
-    varName: cleanVarName || varName,
+    varName: cleanVarName,
     type,
     placement: descriptor.supportsPlacement
       ? descriptor.defaultPlacement

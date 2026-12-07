@@ -5,7 +5,7 @@ export const geometryBasicsTemplate: TemplateDescriptor = {
   title: "几何与文字入门（免 LaTeX）",
   description:
     "开箱即用的零 LaTeX 入门模板：演示中文标题、几何图形、矢量箭头、平移动画与动态高亮框的完整编排。",
-  category: "入门基础",
+  category: "几何演示",
   tags: ["免 LaTeX", "几何图形", "新手推荐"],
   requiresLatex: false,
   document: {

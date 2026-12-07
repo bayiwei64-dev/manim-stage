@@ -1,20 +1,28 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
   FolderCheck,
+  HardDrive,
   Info,
   RefreshCw,
   ServerCrash,
   ShieldCheck,
   Terminal,
+  Trash2,
   X,
   XCircle,
 } from "lucide-react";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
-import type { ToolCheckResult, ToolStatus } from "../../services/api";
+import {
+  clearRenderCache,
+  getCacheStats,
+  type CacheStatsResponse,
+  type ToolCheckResult,
+  type ToolStatus,
+} from "../../services/api";
 
 const STATUS_BADGE: Record<
   ToolStatus,
@@ -42,6 +50,13 @@ const STATUS_BADGE: Record<
   },
 };
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export const EnvDoctorModal: React.FC = () => {
   const {
     envModalOpen,
@@ -54,6 +69,23 @@ export const EnvDoctorModal: React.FC = () => {
   } = useWorkbenchStore();
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
+  const [clearingCache, setClearingCache] = useState(false);
+
+  useEffect(() => {
+    if (!envModalOpen) return;
+    let active = true;
+    void getCacheStats()
+      .then((stats) => {
+        if (active) setCacheStats(stats);
+      })
+      .catch(() => {
+        if (active) setCacheStats(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [envModalOpen]);
 
   if (!envModalOpen) return null;
 
@@ -65,6 +97,24 @@ export const EnvDoctorModal: React.FC = () => {
       setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
       showToast("复制失败，请手动选中命令复制", "warning");
+    }
+  };
+
+  const handleClearCache = async () => {
+    if (clearingCache) return;
+    setClearingCache(true);
+    try {
+      const res = await clearRenderCache();
+      showToast(
+        `已清理 ${res.deletedCount} 个缓存文件，释放 ${formatBytes(res.freedBytes)}`,
+        "success"
+      );
+      const refreshed = await getCacheStats();
+      setCacheStats(refreshed);
+    } catch {
+      showToast("清理本地渲染缓存失败，请确认后端服务正在运行", "error");
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -99,7 +149,7 @@ export const EnvDoctorModal: React.FC = () => {
                 本地渲染环境体检（Env Doctor）
               </h2>
               <p className="text-xs text-slate-400">
-                检测 Python、Manim CE、FFmpeg、LaTeX 与纯 ASCII 隔离渲染目录状态
+                检测 Python、Manim CE、FFmpeg、LaTeX、纯 ASCII 渲染目录与缓存状态
               </p>
             </div>
           </div>
@@ -115,7 +165,6 @@ export const EnvDoctorModal: React.FC = () => {
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
-          {/* Overall Status Banner */}
           {envOfflineError ? (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-start gap-3">
               <ServerCrash className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
@@ -124,7 +173,7 @@ export const EnvDoctorModal: React.FC = () => {
                   无法连接到本地 FastAPI 渲染服务
                 </div>
                 <p className="text-xs text-rose-200/80 leading-relaxed">
-                  请先启动后端服务（默认地址 <code className="font-mono">http://127.0.0.1:8765</code>）。您依然可以继续编辑积木、预览实时 Python 源码和保存工程。
+                  请先启动后端服务（默认地址 <code className="font-mono">http://127.0.0.1:8765</code>）。您依然可以继续编辑积木、拖拽画布、预览实时 Python 源码和保存工程。
                 </p>
                 <div className="text-[11px] font-mono text-rose-300/80 bg-black/25 px-2.5 py-1.5 rounded-lg">
                   {envOfflineError}
@@ -151,13 +200,13 @@ export const EnvDoctorModal: React.FC = () => {
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-slate-100">
                   {envReport.readyForBasic && envReport.readyForLatex
-                    ? "完整渲染环境已就绪 — 所有积木（含 LaTeX 数学公式）均可直接渲染"
+                    ? "完整渲染环境已就绪 — 全部 12 种积木（含 LaTeX 公式）与 GIF/MP4 导出均可使用"
                     : envReport.readyForBasic
                     ? "基础模式已就绪 — 暂未检测到完整 LaTeX 工具链"
                     : "缺少核心渲染依赖 — 请先安装标红组件后再渲染视频"}
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  提示：即使暂未安装 LaTeX，仍可使用文字（Text）、2D 坐标曲线（Axes + 函数）和几何积木（圆、矩形、箭头、高亮框）完整生成动画视频。
+                  提示：即使暂未安装 LaTeX，仍可使用文字、2D 坐标函数曲线、数轴和几何积木完整生成动画视频。
                 </p>
               </div>
             </div>
@@ -266,6 +315,35 @@ export const EnvDoctorModal: React.FC = () => {
                   </div>
                 );
               })}
+            </div>
+          )}
+
+          {/* Local Render Cache Row */}
+          {cacheStats && (
+            <div className="rounded-xl border border-slate-400/15 bg-[#0F172A]/75 px-4 py-3 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <HardDrive className="w-4 h-4 text-sky-400 shrink-0" />
+                <div className="min-w-0">
+                  <div className="text-xs font-medium text-slate-200">
+                    本地渲染缓存（L1 极速复用）
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    已缓存 <span className="font-mono text-sky-300">{cacheStats.count}</span> 个成品视频 / GIF · 占用{" "}
+                    <span className="font-mono text-slate-200">
+                      {formatBytes(cacheStats.totalBytes)}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={clearingCache || cacheStats.count === 0}
+                onClick={() => void handleClearCache()}
+                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 disabled:opacity-40 disabled:pointer-events-none transition-colors"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                {clearingCache ? "清理中..." : "清理缓存"}
+              </button>
             </div>
           )}
         </div>

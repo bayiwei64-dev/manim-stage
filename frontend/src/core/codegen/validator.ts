@@ -340,6 +340,92 @@ export function validateScene(doc: SceneDocument): ValidationResult {
         }
         break;
       }
+      case "dot": {
+        const axesId = obj.props.axesId?.trim();
+        if (axesId) {
+          const target = objectMap.get(axesId);
+          if (!target) {
+            diagnostics.push({
+              severity: "error",
+              code: "DANGLING_AXES_REF",
+              nodeId: obj.id,
+              message: `标记点「${obj.name}」绑定的坐标系不存在（可能已被删除）。`,
+            });
+          } else if (target.type !== "axes") {
+            diagnostics.push({
+              severity: "error",
+              code: "INVALID_AXES_REF_TYPE",
+              nodeId: obj.id,
+              message: `标记点「${obj.name}」只能绑定到二维坐标系，不能绑定到「${target.name}」。`,
+            });
+          }
+        }
+        break;
+      }
+      case "line": {
+        if (
+          obj.props.start[0] === obj.props.end[0] &&
+          obj.props.start[1] === obj.props.end[1]
+        ) {
+          diagnostics.push({
+            severity: "warning",
+            code: "ZERO_LENGTH_LINE",
+            nodeId: obj.id,
+            message: `线段「${obj.name}」的起点与终点重合，渲染结果可能不可见。`,
+          });
+        }
+        break;
+      }
+      case "brace": {
+        const targetId = obj.props.targetId;
+        if (!targetId) {
+          diagnostics.push({
+            severity: "error",
+            code: "DANGLING_TARGET_REF",
+            nodeId: obj.id,
+            message: `大括号标注「${obj.name}」尚未选择标注目标对象。`,
+          });
+        } else if (targetId === obj.id) {
+          diagnostics.push({
+            severity: "error",
+            code: "SELF_REFERENCE",
+            nodeId: obj.id,
+            message: `大括号标注「${obj.name}」不能标注自身。`,
+          });
+        } else if (!objectMap.has(targetId)) {
+          diagnostics.push({
+            severity: "error",
+            code: "DANGLING_TARGET_REF",
+            nodeId: obj.id,
+            message: `大括号标注「${obj.name}」指向的目标对象不存在（可能已被删除）。`,
+          });
+        }
+        if (
+          obj.props.labelIsLatex &&
+          obj.props.label.trim() &&
+          hasUnbalancedLatexBraces(obj.props.label)
+        ) {
+          diagnostics.push({
+            severity: "warning",
+            code: "UNBALANCED_LATEX_BRACES",
+            nodeId: obj.id,
+            message: `大括号标注「${obj.name}」的 LaTeX 文本中花括号不匹配，可能导致编译报错。`,
+          });
+        }
+        break;
+      }
+      case "number_line": {
+        const [xMin, xMax, xStep] = obj.props.xRange;
+        if (!(xMin < xMax) || !(xStep > 0)) {
+          diagnostics.push({
+            severity: "error",
+            code: "INVALID_NUMBER_LINE_RANGE",
+            nodeId: obj.id,
+            message: `数轴「${obj.name}」的数值范围无效（要求 最小值 < 最大值 且 步长 > 0）。`,
+          });
+        }
+        break;
+      }
       default:
         break;
     }
@@ -606,18 +692,38 @@ export function validateScene(doc: SceneDocument): ValidationResult {
         });
       }
 
-      // Check surrounding_rectangle target lifecycle
-      if (obj.type === "surrounding_rectangle" && obj.props.targetId) {
+      // Check surrounding_rectangle & brace target lifecycle
+      if (
+        (obj.type === "surrounding_rectangle" || obj.type === "brace") &&
+        obj.props.targetId
+      ) {
         const targetState = lifecycle.get(obj.props.targetId);
         if (targetState === "REPLACED") {
           const targetObj = objectMap.get(obj.props.targetId);
           diagnostics.push({
             severity: "warning",
-            code: "SURROUNDING_REPLACED_TARGET",
+            code:
+              obj.type === "brace"
+                ? "BRACE_REPLACED_TARGET"
+                : "SURROUNDING_REPLACED_TARGET",
             stepId: step.id,
             actionId: action.id,
             nodeId: obj.id,
-            message: `高亮框「${obj.name}」框选的对象「${targetObj?.name ?? obj.props.targetId}」已被公式变形替换，建议改选变形后的新公式。`,
+            message: `标注对象「${obj.name}」指向的「${targetObj?.name ?? obj.props.targetId}」已被公式变形替换，建议改选变形后的新公式。`,
+          });
+        }
+      }
+
+      if (action.type === "scale") {
+        const factor = action.params.factor;
+        if (typeof factor === "number" && !(factor > 0)) {
+          diagnostics.push({
+            severity: "error",
+            code: "INVALID_SCALE_FACTOR",
+            stepId: step.id,
+            actionId: action.id,
+            nodeId: obj.id,
+            message: `缩放动画的倍数必须大于 0。`,
           });
         }
       }

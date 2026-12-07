@@ -283,4 +283,79 @@ describe("validateScene & lifecycle state machine", () => {
       }).ok,
     ).toBe(false);
   });
+
+  it("validates v2 objects (dot, line, brace, number_line) and scale animation", () => {
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "dot_bad",
+          name: "坏标记点",
+          varName: "dot_bad",
+          type: "dot",
+          style: { color: "#FACC15", opacity: 1 },
+          props: { radius: 0.1, fillOpacity: 1, axesId: "missing_axes", dataCoords: [1, 2] },
+        },
+        {
+          id: "line_zero",
+          name: "零长度线",
+          varName: "line_zero",
+          type: "line",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { start: [1, 1], end: [1, 1], dashed: false, dashLength: 0.1, strokeWidth: 3 },
+        },
+        {
+          id: "brace_bad",
+          name: "坏大括号",
+          varName: "brace_bad",
+          type: "brace",
+          style: { color: "#FACC15", opacity: 1 },
+          props: {
+            targetId: "brace_bad",
+            direction: "DOWN",
+            label: "\\frac{1}{",
+            labelIsLatex: true,
+            buff: 0.15,
+          },
+        },
+        {
+          id: "nl_bad",
+          name: "坏数轴",
+          varName: "nl_bad",
+          type: "number_line",
+          style: { color: "#94A3B8", opacity: 1 },
+          props: {
+            xRange: [5, -5, 1],
+            length: 8,
+            includeNumbers: false,
+            includeTip: true,
+            rotation: 0,
+          },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            {
+              id: "a1",
+              objectId: "line_zero",
+              type: "scale",
+              runTime: 1,
+              easing: "smooth",
+              params: { factor: -2 },
+            },
+          ],
+        },
+      ],
+    });
+
+    const codes = new Set(validateScene(doc).diagnostics.map((d) => d.code));
+    expect(codes.has("DANGLING_AXES_REF")).toBe(true);
+    expect(codes.has("ZERO_LENGTH_LINE")).toBe(true);
+    expect(codes.has("SELF_REFERENCE")).toBe(true);
+    expect(codes.has("UNBALANCED_LATEX_BRACES")).toBe(true);
+    expect(codes.has("INVALID_NUMBER_LINE_RANGE")).toBe(true);
+    expect(codes.has("INVALID_SCALE_FACTOR")).toBe(true);
+  });
 });

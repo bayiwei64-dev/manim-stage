@@ -24,13 +24,17 @@ _LATEX_SYMBOL_NAMES: frozenset[str] = frozenset(
     }
 )
 
+_LATEX_METHOD_NAMES: frozenset[str] = frozenset({"get_tex"})
+
 
 def detect_latex_usage_in_ast(tree: ast.AST) -> bool:
     """Inspect parsed Python AST to detect Manim constructs that require LaTeX."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Name) and node.id in _LATEX_SYMBOL_NAMES:
             return True
-        if isinstance(node, ast.Attribute) and node.attr in _LATEX_SYMBOL_NAMES:
+        if isinstance(node, ast.Attribute) and (
+            node.attr in _LATEX_SYMBOL_NAMES or node.attr in _LATEX_METHOD_NAMES
+        ):
             return True
         # Detect Axes(axis_config={"include_numbers": True}) without custom label_constructor
         if isinstance(node, ast.Dict):

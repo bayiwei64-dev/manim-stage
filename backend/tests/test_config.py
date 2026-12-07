@@ -77,6 +77,37 @@ def test_quality_presets_match_spec() -> None:
     assert config.QUALITY_PRESETS["hd1080"].timeout_seconds == 300
 
 
+def test_resolve_render_profile_aspect_ratios_and_gif_fps_caps() -> None:
+    p_9_16 = config.resolve_render_profile("draft", "9:16", "mp4")
+    assert p_9_16.resolution == "360,640"
+    assert p_9_16.fps == 12
+    assert p_9_16.frame_width == 4.5
+    assert p_9_16.frame_height == 8.0
+    assert p_9_16.is_preview is True
+
+    p_1_1 = config.resolve_render_profile("preview", "1:1", "mp4")
+    assert p_1_1.resolution == "600,600"
+    assert p_1_1.fps == 15
+    assert p_1_1.frame_width == 8.0
+    assert p_1_1.frame_height == 8.0
+
+    p_hd_9_16 = config.resolve_render_profile("hd1080", "9:16", "mp4")
+    assert p_hd_9_16.resolution == "1080,1920"
+    assert p_hd_9_16.fps == 60
+    assert p_hd_9_16.is_preview is False
+
+    # GIF caps fps cleanly and runs on export queue (is_preview=False)
+    p_gif_draft = config.resolve_render_profile("draft", "16:9", "gif")
+    assert p_gif_draft.fps == 10
+    assert p_gif_draft.output_format == "gif"
+    assert p_gif_draft.is_preview is False
+
+    p_gif_hd = config.resolve_render_profile("hd1080", "1:1", "gif")
+    assert p_gif_hd.resolution == "1080,1080"
+    assert p_gif_hd.fps == 15
+    assert p_gif_hd.is_preview is False
+
+
 def test_build_subprocess_env_sets_utf8_and_deduplicates_path() -> None:
     env = config.build_subprocess_env()
     assert env["PYTHONIOENCODING"] == "utf-8"

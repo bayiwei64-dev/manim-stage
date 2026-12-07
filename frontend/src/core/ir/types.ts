@@ -6,7 +6,11 @@ export type ObjectType =
   | "circle"
   | "rectangle"
   | "arrow"
-  | "surrounding_rectangle";
+  | "surrounding_rectangle"
+  | "dot"
+  | "line"
+  | "brace"
+  | "number_line";
 
 export type AnimationType =
   | "write"
@@ -17,7 +21,10 @@ export type AnimationType =
   | "circumscribe"
   | "move_to"
   | "shift"
-  | "fade_out";
+  | "fade_out"
+  | "grow_from_center"
+  | "scale"
+  | "set_color";
 
 export type Direction2D = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
@@ -125,6 +132,38 @@ export interface SurroundingRectangleProps {
   fillOpacity: number;
 }
 
+export interface DotProps {
+  radius: number;
+  fillOpacity: number;
+  axesId?: string;
+  dataCoords?: [number, number];
+}
+
+export interface LineProps {
+  start: [number, number];
+  end: [number, number];
+  dashed: boolean;
+  dashLength: number;
+  strokeWidth: number;
+}
+
+export interface BraceProps {
+  targetId: string;
+  direction: Direction2D;
+  label: string;
+  labelIsLatex: boolean;
+  buff: number;
+}
+
+export interface NumberLineProps {
+  xRange: [number, number, number];
+  length: number;
+  includeNumbers: boolean;
+  includeTip: boolean;
+  /** Rotation angle in degrees (0 = horizontal, 90 = vertical). */
+  rotation: number;
+}
+
 export type MathTexObject = SceneObjectBase<"math_tex", MathTexProps>;
 export type TextObject = SceneObjectBase<"text", TextProps>;
 export type AxesObject = SceneObjectBase<"axes", AxesProps>;
@@ -136,6 +175,10 @@ export type SurroundingRectangleObject = SceneObjectBase<
   "surrounding_rectangle",
   SurroundingRectangleProps
 >;
+export type DotObject = SceneObjectBase<"dot", DotProps>;
+export type LineObject = SceneObjectBase<"line", LineProps>;
+export type BraceObject = SceneObjectBase<"brace", BraceProps>;
+export type NumberLineObject = SceneObjectBase<"number_line", NumberLineProps>;
 
 export type SceneObject =
   | MathTexObject
@@ -145,7 +188,11 @@ export type SceneObject =
   | CircleObject
   | RectangleObject
   | ArrowObject
-  | SurroundingRectangleObject;
+  | SurroundingRectangleObject
+  | DotObject
+  | LineObject
+  | BraceObject
+  | NumberLineObject;
 
 export interface SceneObjectPropsMap {
   math_tex: MathTexProps;
@@ -156,6 +203,10 @@ export interface SceneObjectPropsMap {
   rectangle: RectangleProps;
   arrow: ArrowProps;
   surrounding_rectangle: SurroundingRectangleProps;
+  dot: DotProps;
+  line: LineProps;
+  brace: BraceProps;
+  number_line: NumberLineProps;
 }
 
 export interface TimelineAction {
@@ -231,6 +282,26 @@ export interface CompileResult {
   diagnostics: Diagnostic[];
   requiresLatex: boolean;
   hasErrors: boolean;
+}
+
+export interface FrameBounds {
+  width: number;
+  height: number;
+  halfW: number;
+  halfH: number;
+}
+
+export interface TimelineStepSchedule {
+  stepId: string;
+  startTime: number;
+  endTime: number;
+  duration: number;
+  disabled: boolean;
+}
+
+export interface TimelineSchedule {
+  totalDuration: number;
+  steps: TimelineStepSchedule[];
 }
 
 export interface ColorSwatch {

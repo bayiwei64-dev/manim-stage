@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, Sparkles, X } from "lucide-react";
 import type { InspectorFieldSpec, SceneObject } from "../../core";
 import { ColorField } from "./ColorField";
 import { ExpressionField } from "./ExpressionField";
@@ -11,6 +11,8 @@ interface DynamicFieldProps {
   onChange: (value: unknown) => void;
   allObjects: SceneObject[];
   excludeObjectId?: string;
+  /** Optional smart-match callback (used for MathTex substringsToIsolate) */
+  onSmartMatch?: () => void;
 }
 
 export const DynamicField: React.FC<DynamicFieldProps> = ({
@@ -19,17 +21,14 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
   onChange,
   allObjects,
   excludeObjectId,
+  onSmartMatch,
 }) => {
   const [tagDraft, setTagDraft] = useState("");
-  const hint =
-    ("helpText" in field && typeof field.helpText === "string"
-      ? field.helpText
-      : "hint" in field && typeof (field as { hint?: string }).hint === "string"
-      ? (field as { hint?: string }).hint
-      : "description" in field &&
-        typeof (field as { description?: string }).description === "string"
-      ? (field as { description?: string }).description
-      : undefined) ?? undefined;
+  const hint = field.description;
+  const unit =
+    (field.type === "number" || field.type === "slider") && field.unit
+      ? field.unit
+      : undefined;
 
   const renderControl = () => {
     switch (field.type) {
@@ -86,53 +85,62 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
 
       case "number": {
         const numVal = typeof value === "number" ? value : 0;
-        const min = "min" in field ? field.min : undefined;
-        const max = "max" in field ? field.max : undefined;
-        const step = ("step" in field && field.step) || 0.1;
+        const step = field.step ?? 0.1;
         return (
-          <input
-            type="number"
-            value={numVal}
-            min={min}
-            max={max}
-            step={step}
-            onChange={(e) => {
-              const parsed = Number(e.target.value);
-              if (!Number.isNaN(parsed)) onChange(parsed);
-            }}
-            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
-          />
-        );
-      }
-
-      case "slider": {
-        const numVal = typeof value === "number" ? value : 0;
-        const min = ("min" in field && field.min !== undefined ? field.min : 0) as number;
-        const max = ("max" in field && field.max !== undefined ? field.max : 10) as number;
-        const step = ("step" in field && field.step !== undefined ? field.step : 0.1) as number;
-        return (
-          <div className="flex items-center gap-2.5">
-            <input
-              type="range"
-              min={min}
-              max={max}
-              step={step}
-              value={numVal}
-              onChange={(e) => onChange(Number(e.target.value))}
-              className="flex-1 studio-slider"
-            />
+          <div className="flex items-center gap-1.5">
             <input
               type="number"
-              min={min}
-              max={max}
-              step={step}
               value={numVal}
+              min={field.min}
+              max={field.max}
+              step={step}
               onChange={(e) => {
                 const parsed = Number(e.target.value);
                 if (!Number.isNaN(parsed)) onChange(parsed);
               }}
-              className="w-16 text-right rounded-md bg-[#0B1120] border border-slate-400/20 px-1.5 py-1 text-xs font-mono text-slate-100 outline-none focus:border-sky-400"
+              className="flex-1 rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
             />
+            {unit && (
+              <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                {unit}
+              </span>
+            )}
+          </div>
+        );
+      }
+
+      case "slider": {
+        const numVal = typeof value === "number" ? value : field.min;
+        return (
+          <div className="flex items-center gap-2">
+            <input
+              type="range"
+              min={field.min}
+              max={field.max}
+              step={field.step}
+              value={numVal}
+              onChange={(e) => onChange(Number(e.target.value))}
+              className="flex-1 studio-slider"
+            />
+            <div className="flex items-center gap-1 shrink-0">
+              <input
+                type="number"
+                min={field.min}
+                max={field.max}
+                step={field.step}
+                value={numVal}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  if (!Number.isNaN(parsed)) onChange(parsed);
+                }}
+                className="w-16 text-right rounded-md bg-[#0B1120] border border-slate-400/20 px-1.5 py-1 text-xs font-mono text-slate-100 outline-none focus:border-sky-400"
+              />
+              {unit && (
+                <span className="text-[10px] font-mono text-slate-400">
+                  {unit}
+                </span>
+              )}
+            </div>
           </div>
         );
       }
@@ -167,17 +175,13 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
 
       case "select": {
         const strVal = typeof value === "string" ? value : "";
-        const options =
-          "options" in field && Array.isArray(field.options)
-            ? field.options
-            : [];
         return (
           <select
             value={strVal}
             onChange={(e) => onChange(e.target.value)}
             className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
           >
-            {options.map((opt) => (
+            {field.options.map((opt) => (
               <option key={opt.value} value={opt.value} className="bg-[#131C31]">
                 {opt.label}
               </option>
@@ -192,6 +196,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             ? [Number(value[0]) || 0, Number(value[1]) || 0]
             : [0, 0];
         const axisLabels = field.labels ?? ["X", "Y"];
+        const step = field.step ?? 0.1;
         return (
           <div className="grid grid-cols-2 gap-2">
             {axisLabels.map((axis, idx) => (
@@ -204,9 +209,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 </span>
                 <input
                   type="number"
-                  step={field.step ?? 0.1}
                   min={field.min}
                   max={field.max}
+                  step={step}
                   value={pair[idx]}
                   onChange={(e) => {
                     const next: [number, number] = [...pair];
@@ -231,6 +236,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               ]
             : [-5, 5, 1];
         const labels = field.labels ?? ["最小", "最大", "步长"];
+        const defaultStep = field.step ?? 1;
         return (
           <div className="grid grid-cols-3 gap-1.5">
             {labels.map((lbl, idx) => (
@@ -238,7 +244,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 <span className="text-[10px] text-slate-500 block">{lbl}</span>
                 <input
                   type="number"
-                  step={field.step ?? (idx === 2 ? 0.5 : 1)}
+                  step={idx === 2 ? Math.min(0.5, defaultStep) : defaultStep}
                   value={tuple[idx]}
                   onChange={(e) => {
                     const next: [number, number, number] = [...tuple];
@@ -321,7 +327,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                     addTag();
                   }
                 }}
-                placeholder="输入需独立匹配的符号，如 x 或 ="
+                placeholder={
+                  field.itemPlaceholder ?? "输入需独立匹配的符号，如 x 或 ="
+                }
                 className="flex-1 rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
               />
               <button
@@ -355,7 +363,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             )}
 
             <p className="text-[10px] text-slate-400 leading-relaxed">
-              小贴士：填写公式中的公共符号（如 <code className="font-mono text-sky-300">x</code>、<code className="font-mono text-sky-300">=</code>、<code className="font-mono text-sky-300">\sin</code>），可以让「公式平滑变形」动画自动对齐相同部分！
+              小贴士：填写公式中的公共符号（如 <code className="font-mono text-sky-300">x</code>、<code className="font-mono text-sky-300">=</code>、<code className="font-mono text-sky-300">\sin</code>），可以让「公式平滑变形」自动对齐相同部分！
             </p>
           </div>
         );
@@ -363,16 +371,13 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
 
       case "objectRef": {
         const strVal = typeof value === "string" ? value : "";
-        const allowed =
-          "allowedObjectTypes" in field && Array.isArray(field.allowedObjectTypes)
-            ? field.allowedObjectTypes
-            : "allowedTypes" in field &&
-              Array.isArray((field as { allowedTypes?: string[] }).allowedTypes)
-            ? (field as { allowedTypes?: string[] }).allowedTypes
-            : undefined;
+        const allowed = field.allowedTypes;
+        const shouldExcludeSelf = field.excludeSelf !== false;
 
         const candidates = allObjects.filter((o) => {
-          if (excludeObjectId && o.id === excludeObjectId) return false;
+          if (shouldExcludeSelf && excludeObjectId && o.id === excludeObjectId) {
+            return false;
+          }
           if (allowed && allowed.length > 0 && !allowed.includes(o.type)) {
             return false;
           }
@@ -382,10 +387,15 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
         return (
           <select
             value={strVal}
-            onChange={(e) => onChange(e.target.value)}
+            onChange={(e) => {
+              const nextVal = e.target.value;
+              onChange(nextVal === "" && field.allowEmpty ? undefined : nextVal);
+            }}
             className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
           >
-            <option value="">-- 请选择关联对象 --</option>
+            <option value="">
+              {field.allowEmpty ? "-- 不绑定（使用自由坐标） --" : "-- 请选择关联对象 --"}
+            </option>
             {candidates.map((obj) => (
               <option key={obj.id} value={obj.id} className="bg-[#131C31]">
                 {obj.name} ({obj.varName})
@@ -406,6 +416,17 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
         <label className="text-xs font-medium text-slate-200">
           {field.label}
         </label>
+        {field.type === "stringList" && onSmartMatch && (
+          <button
+            type="button"
+            onClick={onSmartMatch}
+            title="自动提取关联公式之间的公共 LaTeX 符号片段"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 transition-colors"
+          >
+            <Sparkles className="w-3 h-3 text-amber-300" />
+            智能匹配
+          </button>
+        )}
       </div>
       {renderControl()}
       {hint && field.type !== "stringList" && (

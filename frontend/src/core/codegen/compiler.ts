@@ -8,6 +8,7 @@ import type {
   SourceMapEntry,
   TimelineAction,
 } from "../ir/types";
+import { getFrameBounds } from "../helpers/frameBounds";
 import {
   animationRegistry,
   doesObjectRequireLatex,
@@ -279,8 +280,11 @@ export function compileScene(
 
   // Determine whether the generated code actually requires LaTeX
   const requiresLatex = doc.objects.some((obj) => {
-    if (obj.type === "axes" && !latexAvailable) {
-      // Axes safely fell back to include_numbers=False above
+    if (
+      !latexAvailable &&
+      (obj.type === "axes" || obj.type === "number_line" || obj.type === "brace")
+    ) {
+      // Axes, NumberLine, and Brace safely fell back to non-LaTeX output above
       return false;
     }
     return doesObjectRequireLatex(obj);
@@ -308,6 +312,12 @@ export function compileScene(
   const header: string[] = ["from manim import *"];
   if (usesNumpy) {
     header.push("import numpy as np");
+  }
+  if (doc.settings.aspectRatio !== "16:9") {
+    const bounds = getFrameBounds(doc.settings.aspectRatio);
+    header.push("");
+    header.push(`config.frame_width = ${pyNumber(bounds.width)}`);
+    header.push(`config.frame_height = ${pyNumber(bounds.height)}`);
   }
   header.push("");
   header.push("");

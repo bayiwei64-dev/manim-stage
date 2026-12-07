@@ -1,4 +1,4 @@
-"""Render job request, response, and status models."""
+"""Render job request, response, status, and cache management models."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from pydantic import BaseModel, Field
 from app.models.error import RenderError
 
 RenderQuality = Literal["draft", "preview", "hd720", "hd1080"]
+AspectRatio = Literal["16:9", "9:16", "1:1"]
+OutputFormat = Literal["mp4", "gif"]
 RenderJobStatus = Literal["queued", "running", "cached", "done", "error", "cancelled"]
 
 
@@ -18,6 +20,8 @@ class RenderRequest(BaseModel):
     code: str = Field(..., min_length=1, max_length=250_000)
     sceneClassName: str = Field(default="GeneratedScene", min_length=1, max_length=128)
     quality: RenderQuality = "preview"
+    aspectRatio: AspectRatio = "16:9"
+    outputFormat: OutputFormat = "mp4"
     requiresLatex: bool = False
     disableCache: bool = False
 
@@ -29,6 +33,7 @@ class RenderSubmitResponse(BaseModel):
     status: RenderJobStatus
     cacheHit: bool
     contentHash: str
+    outputFormat: OutputFormat = "mp4"
     videoUrl: str | None = None
     durationMs: int | None = None
     error: RenderError | None = None
@@ -43,6 +48,7 @@ class RenderJobSnapshot(BaseModel):
     stage: str = ""
     cacheHit: bool = False
     contentHash: str
+    outputFormat: OutputFormat = "mp4"
     videoUrl: str | None = None
     durationMs: int | None = None
     error: RenderError | None = None
@@ -54,3 +60,18 @@ class CancelRenderResponse(BaseModel):
     jobId: str
     cancelled: bool
     status: RenderJobStatus
+
+
+class CacheStatsResponse(BaseModel):
+    """Summary returned by GET /api/media/cache/stats."""
+
+    count: int
+    totalBytes: int
+    workDir: str
+
+
+class ClearCacheResponse(BaseModel):
+    """Result returned by DELETE /api/media/cache."""
+
+    deletedCount: int
+    freedBytes: int

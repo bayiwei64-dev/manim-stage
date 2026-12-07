@@ -1,31 +1,37 @@
-import React from "react";
+import React, { useMemo } from "react";
 import {
   AlertCircle,
   AlertTriangle,
   Box,
   Clock,
+  Info,
   Settings2,
   Sliders,
   Sparkles,
   Trash2,
+  Zap,
 } from "lucide-react";
 import {
   ANIMATION_LIST,
   animationRegistry,
+  autoIsolateLatexTokens,
   objectRegistry,
   type AnimationType,
   type CompileResult,
   type EasingType,
+  type MathTexObject,
 } from "../../core";
 import { useSceneStore } from "../../store/useSceneStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { IconByName } from "../common/IconByName";
 import { ColorField } from "./ColorField";
 import { DynamicField } from "./DynamicField";
+import { FormulaDeriveWizard } from "./FormulaDeriveWizard";
 import { PlacementEditor } from "./PlacementEditor";
 
 interface RightInspectorProps {
   compiled: CompileResult;
+  width?: number;
 }
 
 const EASING_OPTIONS: Array<{ value: EasingType; label: string }> = [
@@ -46,7 +52,10 @@ const ASPECT_OPTIONS: Array<{
   { value: "1:1", label: "方屏 1:1", desc: "公众号 / 封面" },
 ];
 
-export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
+export const RightInspector: React.FC<RightInspectorProps> = ({
+  compiled,
+  width,
+}) => {
   const document = useSceneStore((s) => s.document);
   const updateMeta = useSceneStore((s) => s.updateMeta);
   const updateSettings = useSceneStore((s) => s.updateSettings);
@@ -58,15 +67,22 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
   const updateAction = useSceneStore((s) => s.updateAction);
   const updateActionParam = useSceneStore((s) => s.updateActionParam);
   const deleteAction = useSceneStore((s) => s.deleteAction);
+  const deriveNextFormulaStep = useSceneStore((s) => s.deriveNextFormulaStep);
+  const addQuickAnimationForObject = useSceneStore(
+    (s) => s.addQuickAnimationForObject
+  );
 
   const {
     selection,
     activeInspectorTab,
     setActiveInspectorTab,
     selectObject,
+    selectAction,
+    deriveTargetObjectId,
+    openDeriveWizard,
+    showToast,
   } = useWorkbenchStore();
 
-  // Resolve currently selected object / action / step
   const selectedObject =
     selection.kind === "object"
       ? document.objects.find((o) => o.id === selection.objectId) ?? null
@@ -81,6 +97,31 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
     selection.kind === "action" && selectedStep && selectedStep.kind === "play"
       ? selectedStep.actions.find((a) => a.id === selection.actionId) ?? null
       : null;
+
+  // Find paired MathTex object if the selected MathTex participates in any transform_matching_tex step
+  const linkedMorphPartner = useMemo<MathTexObject | null>(() => {
+    if (!selectedObject || selectedObject.type !== "math_tex") return null;
+    for (const step of document.timeline) {
+      if (step.kind !== "play") continue;
+      for (const act of step.actions) {
+        if (act.type !== "transform_matching_tex") continue;
+        const toId = typeof act.params?.toObjectId === "string" ? act.params.toObjectId : "";
+        if (act.objectId === selectedObject.id && toId) {
+          const partner = document.objects.find(
+            (o) => o.id === toId && o.type === "math_tex"
+          );
+          if (partner) return partner as MathTexObject;
+        }
+        if (toId === selectedObject.id && act.objectId) {
+          const partner = document.objects.find(
+            (o) => o.id === act.objectId && o.type === "math_tex"
+          );
+          if (partner) return partner as MathTexObject;
+        }
+      }
+    }
+    return null;
+  }, [selectedObject, document.timeline, document.objects]);
 
   const relevantDiagnostics = compiled.diagnostics.filter((d) => {
     if (activeInspectorTab === "object" && selectedObject) {
@@ -97,8 +138,53 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
     return false;
   });
 
+  const handleConfirmDerive = (sourceObj: MathTexObject, newLatex: string) => {
+    const res = deriveNextFormulaStep(sourceObj.id, newLatex);
+    if (!res) {
+      showToast("生成推导步骤失败，请检查公式内容", "error");
+      return;
+    }
+    openDeriveWizard(null);
+    selectObject(res.newObjectId);
+    showToast(
+      `已生成下一步公式与平滑变形步骤（智能匹配 ${res.isolatedTokens.length} 个公共片段）！`,
+      "success"
+    );
+  };
+
+  const handleSmartMatchIsolate = (obj: MathTexObject, partner: MathTexObject) => {
+    const tokens = autoIsolateLatexTokens(obj.props.latex, partner.props.latex);
+    if (tokens.length === 0) {
+      showToast("两个公式间暂未发现可自动对齐的公共符号", "info");
+      return;
+    }
+    updateObjectProp(obj.id, "substringsToIsolate", tokens);
+    updateObjectProp(partner.id, "substringsToIsolate", tokens);
+    showToast(
+      `已为「${obj.name}」与「${partner.name}」智能匹配 ${tokens.length} 个公共片段！`,
+      "success"
+    );
+  };
+
+  const handleQuickAddAnim = (objectId: string, animType: AnimationType, label: string) => {
+    const res = addQuickAnimationForObject(objectId, animType);
+    if (!res) {
+      showToast(`当前对象暂不支持「${label}」动画`, "warning");
+      return;
+    }
+    selectAction(res.stepId, res.actionId);
+    showToast(`已在时间轴末尾添加「${label}」动画步骤`, "success");
+  };
+
+  const isDeriveOpen =
+    selectedObject?.type === "math_tex" &&
+    deriveTargetObjectId === selectedObject.id;
+
   return (
-    <aside className="w-[328px] shrink-0 bg-[#0F172A] border-l border-slate-400/15 flex flex-col overflow-hidden">
+    <aside
+      style={{ width: width ? `${width}px` : undefined }}
+      className="w-[332px] shrink-0 bg-[#0F172A] border-l border-slate-400/15 flex flex-col overflow-hidden"
+    >
       {/* Inspector 3-Tab Header */}
       <div className="h-11 shrink-0 px-2.5 border-b border-slate-400/15 bg-[#131C31]/70 flex items-center gap-1">
         <button
@@ -169,6 +255,33 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
           (selectedObject ? (
             (() => {
               const desc = objectRegistry[selectedObject.type];
+              const isDotBoundToAxes =
+                selectedObject.type === "dot" &&
+                Boolean(
+                  (selectedObject.props as { axesId?: string }).axesId &&
+                    document.objects.some(
+                      (o) =>
+                        o.id ===
+                          (selectedObject.props as { axesId?: string }).axesId &&
+                        o.type === "axes"
+                    )
+                );
+
+              const quickAnimButtons: Array<{
+                label: string;
+                animType: AnimationType;
+              }> = [
+                {
+                  label: "出现",
+                  animType: desc?.defaultEntranceAnimation ?? "fade_in",
+                },
+                { label: "高亮", animType: "indicate" },
+                { label: "移动", animType: "move_to" },
+                { label: "缩放", animType: "scale" },
+                { label: "变色", animType: "set_color" },
+                { label: "退场", animType: "fade_out" },
+              ];
+
               return (
                 <div className="space-y-4">
                   {/* Object Header Pill */}
@@ -191,6 +304,40 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
                       </div>
                     </div>
                   </div>
+
+                  {/* 1-Click Formula Derivation CTA / Inline Wizard for MathTex */}
+                  {selectedObject.type === "math_tex" &&
+                    (isDeriveOpen ? (
+                      <FormulaDeriveWizard
+                        sourceObject={selectedObject as MathTexObject}
+                        onConfirm={(newLatex) =>
+                          handleConfirmDerive(
+                            selectedObject as MathTexObject,
+                            newLatex
+                          )
+                        }
+                        onCancel={() => openDeriveWizard(null)}
+                      />
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openDeriveWizard(selectedObject.id)}
+                        className="w-full text-left rounded-xl p-3 border border-sky-400/35 bg-gradient-to-r from-sky-500/15 via-blue-500/10 to-amber-400/15 hover:from-sky-500/25 hover:to-amber-400/25 transition-all group shadow-md shadow-sky-500/5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-100 group-hover:text-white">
+                            <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                            推导下一步（公式平滑变形）
+                          </span>
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/35">
+                            1 键生成
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-300/90 mt-1 leading-relaxed">
+                          自动复制公式、识别公共符号并创建 TransformMatchingTex 变形步骤
+                        </p>
+                      </button>
+                    ))}
 
                   {/* Basic Meta: Name & Python varName */}
                   <div className="grid grid-cols-2 gap-2.5">
@@ -233,22 +380,51 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
                       <Sliders className="w-3.5 h-3.5 text-sky-400" />
                       <span>核心内容与尺寸</span>
                     </div>
-                    {desc.inspectorFields.map((field) => (
-                      <DynamicField
-                        key={field.key}
-                        field={field}
-                        value={
-                          (selectedObject.props as unknown as Record<string, unknown>)[
-                            field.key
-                          ]
-                        }
-                        onChange={(val) =>
-                          updateObjectProp(selectedObject.id, field.key, val)
-                        }
-                        allObjects={document.objects}
-                        excludeObjectId={selectedObject.id}
-                      />
-                    ))}
+                    {desc.inspectorFields.map((field) => {
+                      const smartMatchFn =
+                        selectedObject.type === "math_tex" &&
+                        field.key === "substringsToIsolate" &&
+                        linkedMorphPartner
+                          ? () =>
+                              handleSmartMatchIsolate(
+                                selectedObject as MathTexObject,
+                                linkedMorphPartner
+                              )
+                          : undefined;
+
+                      return (
+                        <DynamicField
+                          key={field.key}
+                          field={field}
+                          value={
+                            (
+                              selectedObject.props as unknown as Record<
+                                string,
+                                unknown
+                              >
+                            )[field.key]
+                          }
+                          onChange={(val) => {
+                            updateObjectProp(selectedObject.id, field.key, val);
+                            // When binding a dot to an Axes for the first time, initialize dataCoords if absent
+                            if (
+                              selectedObject.type === "dot" &&
+                              field.key === "axesId" &&
+                              val &&
+                              !(selectedObject.props as { dataCoords?: unknown })
+                                .dataCoords
+                            ) {
+                              updateObjectProp(selectedObject.id, "dataCoords", [
+                                0, 0,
+                              ]);
+                            }
+                          }}
+                          allObjects={document.objects}
+                          excludeObjectId={selectedObject.id}
+                          onSmartMatch={smartMatchFn}
+                        />
+                      );
+                    })}
                   </div>
 
                   {/* Style Section: Color + Opacity */}
@@ -286,16 +462,56 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
                   </div>
 
                   {/* Placement Layout Editor */}
-                  {desc.supportsPlacement && (
-                    <PlacementEditor
-                      placement={selectedObject.placement}
-                      currentObjectId={selectedObject.id}
-                      allObjects={document.objects}
-                      onChange={(next) =>
-                        updateObjectPlacement(selectedObject.id, next)
-                      }
-                    />
-                  )}
+                  {desc.supportsPlacement &&
+                    (isDotBoundToAxes ? (
+                      <div className="rounded-xl bg-sky-500/10 border border-sky-400/25 p-3 flex items-start gap-2 text-[11px] text-sky-200 leading-relaxed">
+                        <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                        <span>
+                          当前标记点已绑定到坐标系，位置由上方「数据坐标 (x, y)」精确决定（生成 <code className="font-mono">axes.c2p(...)</code>）。取消绑定坐标系后即可自由拖拽世界坐标。
+                        </span>
+                      </div>
+                    ) : (
+                      <PlacementEditor
+                        placement={selectedObject.placement}
+                        currentObjectId={selectedObject.id}
+                        allObjects={document.objects}
+                        aspectRatio={document.settings.aspectRatio}
+                        onChange={(next) =>
+                          updateObjectPlacement(selectedObject.id, next)
+                        }
+                      />
+                    ))}
+
+                  {/* Quick-Add Animation Action Bar */}
+                  <div className="space-y-2.5 rounded-xl bg-[#131C31]/85 border border-slate-400/15 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                        <Zap className="w-3.5 h-3.5 text-amber-400" />
+                        快速添加动画
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        1 键追加到时间轴
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {quickAnimButtons.map((btn) => (
+                        <button
+                          key={btn.label}
+                          type="button"
+                          onClick={() =>
+                            handleQuickAddAnim(
+                              selectedObject.id,
+                              btn.animType,
+                              btn.label
+                            )
+                          }
+                          className="py-1.5 px-2 rounded-lg text-[11px] font-medium bg-[#0B1120] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 hover:border-sky-400/40 transition-colors"
+                        >
+                          + {btn.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               );
             })()
@@ -306,7 +522,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({ compiled }) => {
                 未选中任何场景对象
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                在左侧「场景对象」列表中点击任意积木，或点击舞台示意图中的元素即可在此调整属性。
+                在左侧「场景对象」列表中点击任意积木，或直接在交互画布中点击并拖拽元素即可调整属性。
               </p>
               {document.objects.length > 0 && (
                 <button

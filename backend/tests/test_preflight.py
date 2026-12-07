@@ -142,3 +142,63 @@ def test_preflight_allows_axes_without_numbers_in_basic_mode() -> None:
     )
     err = preflight_check(code, "AxesScene", requires_latex=False, env_status=_make_env(True, False))
     assert err is None
+
+
+def test_preflight_brace_get_tex_vs_get_text_and_number_line() -> None:
+    # Brace.get_tex requires LaTeX
+    brace_tex_code = (
+        "from manim import *\n"
+        "class BraceTexScene(Scene):\n"
+        "    def construct(self):\n"
+        "        c = Circle()\n"
+        "        b = Brace(c, DOWN)\n"
+        "        lbl = b.get_tex(r'2r')\n"
+        "        self.play(Create(VGroup(b, lbl)))\n"
+    )
+    err = preflight_check(
+        brace_tex_code, "BraceTexScene", requires_latex=False, env_status=_make_env(True, False)
+    )
+    assert err is not None
+    assert err.category == "env"
+
+    # Brace.get_text does NOT require LaTeX
+    brace_text_code = (
+        "from manim import *\n"
+        "class BraceTextScene(Scene):\n"
+        "    def construct(self):\n"
+        "        c = Circle()\n"
+        "        b = Brace(c, DOWN)\n"
+        "        lbl = b.get_text('直径')\n"
+        "        self.play(Create(VGroup(b, lbl)))\n"
+    )
+    assert (
+        preflight_check(
+            brace_text_code,
+            "BraceTextScene",
+            requires_latex=False,
+            env_status=_make_env(True, False),
+        )
+        is None
+    )
+
+    # NumberLine(include_numbers=True) requires LaTeX; include_numbers=False does not
+    nl_latex = (
+        "from manim import *\n"
+        "class NLScene(Scene):\n"
+        "    def construct(self):\n"
+        "        nl = NumberLine(x_range=[-3, 3, 1], include_numbers=True)\n"
+        "        self.play(Create(nl))\n"
+    )
+    nl_err = preflight_check(
+        nl_latex, "NLScene", requires_latex=False, env_status=_make_env(True, False)
+    )
+    assert nl_err is not None
+    assert nl_err.category == "env"
+
+    nl_basic = nl_latex.replace("include_numbers=True", "include_numbers=False")
+    assert (
+        preflight_check(
+            nl_basic, "NLScene", requires_latex=False, env_status=_make_env(True, False)
+        )
+        is None
+    )

@@ -1,0 +1,263 @@
+{
+  "schemaVersion": "1.0",
+  "meta": {
+    "id": "scene-tangent-analysis",
+    "title": "函数切点与大括号标注（免 LaTeX）",
+    "description": "结合抛物线、数据坐标切点、虚线切线与大括号批注讲解导数几何意义"
+  },
+  "settings": {
+    "sceneClassName": "TangentAnalysisScene",
+    "backgroundColor": "#0F172A",
+    "aspectRatio": "16:9",
+    "defaultFont": ""
+  },
+  "objects": [
+    {
+      "id": "title_1",
+      "name": "场景标题",
+      "varName": "title",
+      "type": "text",
+      "placement": { "mode": "edge", "edge": "UP", "buff": 0.45 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "抛物线切点与切线分析",
+        "fontSize": 38,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "axes_1",
+      "name": "主坐标系",
+      "varName": "axes_1",
+      "type": "axes",
+      "placement": { "mode": "coordinates", "x": -0.4, "y": -0.4 },
+      "style": { "color": "#94A3B8", "opacity": 1 },
+      "props": {
+        "xRange": [-4, 4, 1],
+        "yRange": [-2, 4, 1],
+        "xLength": 8,
+        "yLength": 4.5,
+        "tips": true,
+        "includeNumbers": false
+      }
+    },
+    {
+      "id": "parabola",
+      "name": "抛物线 0.4x² - 1",
+      "varName": "parabola",
+      "type": "function_plot",
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "axesId": "axes_1",
+        "expression": "0.4*x**2 - 1",
+        "xRange": [-3.4, 3.4],
+        "strokeWidth": 4
+      }
+    },
+    {
+      "id": "tangent_dot",
+      "name": "切点 (1.5, -0.1)",
+      "varName": "tangent_dot",
+      "type": "dot",
+      "style": { "color": "#FC6255", "opacity": 1 },
+      "props": {
+        "radius": 0.12,
+        "fillOpacity": 1,
+        "axesId": "axes_1",
+        "dataCoords": [1.5, -0.1]
+      }
+    },
+    {
+      "id": "tangent_line",
+      "name": "虚线切线",
+      "varName": "tangent_line",
+      "type": "line",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "start": [-0.4, -2.575],
+        "end": [2.6, 0.125],
+        "dashed": true,
+        "dashLength": 0.14,
+        "strokeWidth": 3.5
+      }
+    },
+    {
+      "id": "info_card",
+      "name": "切线信息卡片",
+      "varName": "info_card",
+      "type": "rectangle",
+      "placement": { "mode": "coordinates", "x": 4.4, "y": 1.3 },
+      "style": { "color": "#38BDF8", "opacity": 1 },
+      "props": {
+        "width": 3.6,
+        "height": 1.2,
+        "cornerRadius": 0.16,
+        "fillOpacity": 0.16,
+        "strokeWidth": 3
+      }
+    },
+    {
+      "id": "info_text",
+      "name": "切线参数文字",
+      "varName": "info_text",
+      "type": "text",
+      "placement": { "mode": "coordinates", "x": 4.4, "y": 1.3 },
+      "style": { "color": "#FFFFFF", "opacity": 1 },
+      "props": {
+        "content": "切点 (1.5, -0.1)\n斜率 k = 1.2",
+        "fontSize": 22,
+        "weight": "BOLD"
+      }
+    },
+    {
+      "id": "callout_arrow",
+      "name": "指向切点箭头",
+      "varName": "callout_arrow",
+      "type": "arrow",
+      "style": { "color": "#FC6255", "opacity": 1 },
+      "props": {
+        "start": [2.55, 0.95],
+        "end": [1.3, -1.05],
+        "buff": 0.1,
+        "strokeWidth": 3.5
+      }
+    },
+    {
+      "id": "brace_card",
+      "name": "大括号批注",
+      "varName": "brace_card",
+      "type": "brace",
+      "style": { "color": "#FACC15", "opacity": 1 },
+      "props": {
+        "targetId": "info_card",
+        "direction": "DOWN",
+        "label": "局部线性近似",
+        "labelIsLatex": false,
+        "buff": 0.16
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "id": "step_1",
+      "kind": "play",
+      "label": "标题与坐标系入场",
+      "actions": [
+        {
+          "id": "act_1",
+          "objectId": "title_1",
+          "type": "fade_in",
+          "runTime": 1.1,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.3 }
+        },
+        {
+          "id": "act_2",
+          "objectId": "axes_1",
+          "type": "create",
+          "runTime": 1.1,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_2",
+      "kind": "play",
+      "label": "绘制抛物线 y = 0.4x² - 1",
+      "actions": [
+        {
+          "id": "act_3",
+          "objectId": "parabola",
+          "type": "create",
+          "runTime": 1.3,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_3",
+      "kind": "play",
+      "label": "标出切点并绘制虚线切线",
+      "actions": [
+        {
+          "id": "act_4",
+          "objectId": "tangent_dot",
+          "type": "grow_from_center",
+          "runTime": 1.1,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_5",
+          "objectId": "tangent_line",
+          "type": "create",
+          "runTime": 1.1,
+          "easing": "smooth",
+          "params": {}
+        }
+      ]
+    },
+    {
+      "id": "step_4",
+      "kind": "play",
+      "label": "显示切线参数与指引箭头",
+      "actions": [
+        {
+          "id": "act_6",
+          "objectId": "callout_arrow",
+          "type": "create",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_7",
+          "objectId": "info_card",
+          "type": "create",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": {}
+        },
+        {
+          "id": "act_8",
+          "objectId": "info_text",
+          "type": "fade_in",
+          "runTime": 1.0,
+          "easing": "smooth",
+          "params": { "shift": "UP", "shiftDistance": 0.2 }
+        }
+      ]
+    },
+    {
+      "id": "step_5",
+      "kind": "play",
+      "label": "大括号批注并放大强调切点",
+      "actions": [
+        {
+          "id": "act_9",
+          "objectId": "brace_card",
+          "type": "fade_in",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": { "shift": "DOWN", "shiftDistance": 0.2 }
+        },
+        {
+          "id": "act_10",
+          "objectId": "tangent_dot",
+          "type": "scale",
+          "runTime": 0.9,
+          "easing": "smooth",
+          "params": { "factor": 1.35 }
+        }
+      ]
+    },
+    {
+      "id": "step_6",
+      "kind": "wait",
+      "label": "结束停顿",
+      "duration": 1.0
+    }
+  ]
+}

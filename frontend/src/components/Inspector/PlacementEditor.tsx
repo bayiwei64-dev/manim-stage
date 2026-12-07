@@ -1,16 +1,19 @@
 import React from "react";
 import { Compass, Grid3x3, Link2, RotateCcw } from "lucide-react";
-import type {
-  Direction2D,
-  Edge2D,
-  PlacementSpec,
-  SceneObject,
+import {
+  getFrameBounds,
+  type AspectRatio,
+  type Direction2D,
+  type Edge2D,
+  type PlacementSpec,
+  type SceneObject,
 } from "../../core";
 
 interface PlacementEditorProps {
   placement: PlacementSpec | undefined;
   currentObjectId: string;
   allObjects: SceneObject[];
+  aspectRatio?: AspectRatio;
   onChange: (next: PlacementSpec) => void;
 }
 
@@ -43,8 +46,12 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
   placement,
   currentObjectId,
   allObjects,
+  aspectRatio = "16:9",
   onChange,
 }) => {
+  const bounds = getFrameBounds(aspectRatio);
+  const maxSliderX = Number(Math.max(1.5, bounds.halfW - 0.25).toFixed(2));
+  const maxSliderY = Number(Math.max(1.5, bounds.halfH - 0.25).toFixed(2));
   const current: PlacementSpec = placement ?? {
     mode: "coordinates",
     x: 0,
@@ -140,8 +147,8 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
             <div className="flex items-center gap-2">
               <input
                 type="range"
-                min={-6.5}
-                max={6.5}
+                min={-maxSliderX}
+                max={maxSliderX}
                 step={0.1}
                 value={current.x}
                 onChange={(e) =>
@@ -177,8 +184,8 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
             <div className="flex items-center gap-2">
               <input
                 type="range"
-                min={-3.5}
-                max={3.5}
+                min={-maxSliderY}
+                max={maxSliderY}
                 step={0.1}
                 value={current.y}
                 onChange={(e) =>
@@ -206,7 +213,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
             </div>
           </div>
           <p className="text-[10px] text-slate-500">
-            Manim 默认 16:9 舞台范围为 X ∈ [-7.1, 7.1]，Y ∈ [-4, 4]。
+            当前 {aspectRatio} 舞台范围：X ∈ [-{bounds.halfW.toFixed(2)}, {bounds.halfW.toFixed(2)}]，Y ∈ [-{bounds.halfH.toFixed(1)}, {bounds.halfH.toFixed(1)}]。
           </p>
         </div>
       )}

@@ -1,5 +1,6 @@
-import type { RenderQuality } from "../core";
+import type { AspectRatio, RenderQuality } from "../core";
 
+export type OutputFormat = "mp4" | "gif";
 export type ToolStatus = "ok" | "missing" | "warning" | "na";
 
 export interface ToolCheckResult {
@@ -49,9 +50,13 @@ export interface RenderRequest {
   code: string;
   sceneClassName: string;
   quality: RenderQuality;
+  aspectRatio?: AspectRatio;
+  outputFormat?: OutputFormat;
   requiresLatex?: boolean;
   disableCache?: boolean;
 }
+
+export type RenderRequestPayload = RenderRequest;
 
 export interface RenderResponse {
   jobId: string;
@@ -59,6 +64,7 @@ export interface RenderResponse {
   cacheHit: boolean;
   contentHash: string;
   videoUrl: string | null;
+  outputFormat?: OutputFormat;
   durationMs: number | null;
 }
 
@@ -80,6 +86,7 @@ export interface RenderDoneEvent {
   cacheHit: boolean;
   contentHash: string;
   videoUrl: string;
+  outputFormat?: OutputFormat;
   durationMs: number;
 }
 
@@ -93,6 +100,17 @@ export interface RenderCancelledEvent {
   jobId: string;
   status: "cancelled";
   reason: string;
+}
+
+export interface CacheStatsResponse {
+  count: number;
+  totalBytes: number;
+  workDir: string;
+}
+
+export interface ClearCacheResponse {
+  deletedCount: number;
+  freedBytes: number;
 }
 
 export type SubmitRenderResult =
@@ -116,7 +134,7 @@ function makeOfflineError(actionLabel: string, raw: unknown): RenderError {
     title: `无法连接本地渲染后端（${actionLabel}失败）`,
     detail,
     suggestion:
-      "请确认本地 FastAPI 渲染服务已在 http://127.0.0.1:8765 启动（可运行根目录一键启动脚本或 uvicorn app.main:app --port 8765）。",
+      "请确认本地 FastAPI 渲染服务已在 http://127.0.0.1:8765 启动（可运行根目录 scripts/dev.ps1 或 uvicorn app.main:app --port 8765）。",
     rawLog: detail,
   };
 }
@@ -142,6 +160,28 @@ export async function recheckEnvStatus(): Promise<EnvReport> {
     throw new Error(`环境复检接口返回错误 (${res.status})`);
   }
   return (await res.json()) as EnvReport;
+}
+
+export async function getCacheStats(): Promise<CacheStatsResponse> {
+  const res = await fetch("/api/media/cache/stats", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`缓存统计接口返回错误 (${res.status})`);
+  }
+  return (await res.json()) as CacheStatsResponse;
+}
+
+export async function clearRenderCache(): Promise<ClearCacheResponse> {
+  const res = await fetch("/api/media/cache", {
+    method: "DELETE",
+    headers: { Accept: "application/json" },
+  });
+  if (!res.ok) {
+    throw new Error(`清理缓存接口返回错误 (${res.status})`);
+  }
+  return (await res.json()) as ClearCacheResponse;
 }
 
 export async function submitRender(req: RenderRequest): Promise<SubmitRenderResult> {
@@ -244,7 +284,6 @@ export function subscribeRenderEvents(
   });
 
   es.addEventListener("error", (evt) => {
-    // Named SSE "error" event carries a JSON payload; native connection errors have no data
     const msg = evt as MessageEvent<string>;
     if (typeof msg.data === "string" && msg.data.length > 0) {
       const data = parseEvent<RenderErrorEvent>(evt);
@@ -278,10 +317,24 @@ export function subscribeRenderEvents(
   };
 }
 
-export function buildDownloadMediaUrl(videoUrl: string, filename: string): string {
-  const safeName = filename.endsWith(".mp4") ? filename : `${filename}.mp4`;
-  const sep = videoUrl.includes("?") ? "&" : "?";
-  return `${videoUrl}${sep}download=1&filename=${encodeURIComponent(safeName)}`;
+export function buildDownloadMediaUrl(mediaUrl: string, filename: string): string {
+  const isGif = mediaUrl.toLowerCase().includes(".gif") || filename.toLowerCase().endsWith(".gif");
+  const ext = isGif ? ".gif" : ".mp4";
+  const safeName = filename.toLowerCase().endsWith(ext)
+    ? filename
+    : `${filename.replace(/\.(mp4|gif)$/i, "")}${ext}`;
+  const sep = mediaUrl.includes("?") ? "&" : "?";
+  return `${mediaUrl}${sep}download=1&filename=${encodeURIComponent(safeName)}`;
+}
+
+export function triggerMediaDownload(mediaUrl: string, filename: string): void {
+  const url = buildDownloadMediaUrl(mediaUrl, filename);
+  const a = window.document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  window.document.body.appendChild(a);
+  a.click();
+  window.document.body.removeChild(a);
 }
 
 export function downloadTextFile(

@@ -1,11 +1,15 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronUp,
   Code2,
+  Columns2,
   Film,
   Grid2x2,
   Loader2,
+  Maximize2,
+  Minimize2,
+  MousePointer2,
   Play,
   Sparkles,
   Terminal,
@@ -14,12 +18,14 @@ import {
 import {
   findLinesByNodeId,
   findSourceNodeByLine,
+  getFrameBounds,
   type CompileResult,
 } from "../../core";
 import { useSceneStore } from "../../store/useSceneStore";
-import { useWorkbenchStore } from "../../store/useWorkbenchStore";
+import { useWorkbenchStore, type StageView } from "../../store/useWorkbenchStore";
 import { downloadTextFile } from "../../services/api";
 import { SchematicOverlay } from "./SchematicOverlay";
+import { VideoPlayer } from "./VideoPlayer";
 import { CodeViewer } from "./CodeViewer";
 import { ErrorBanner } from "./ErrorBanner";
 
@@ -28,6 +34,43 @@ interface CenterStageProps {
   effectiveCode: string;
   onTriggerRender: () => void;
 }
+
+const STAGE_TABS: Array<{
+  id: StageView;
+  label: string;
+  shortLabel: string;
+  shortcut: string;
+  icon: React.FC<{ className?: string }>;
+}> = [
+  {
+    id: "canvas",
+    label: "画布排布",
+    shortLabel: "画布",
+    shortcut: "1",
+    icon: MousePointer2,
+  },
+  {
+    id: "video",
+    label: "视频预览",
+    shortLabel: "视频",
+    shortcut: "2",
+    icon: Film,
+  },
+  {
+    id: "split",
+    label: "双栏分屏",
+    shortLabel: "分屏",
+    shortcut: "3",
+    icon: Columns2,
+  },
+  {
+    id: "code",
+    label: "实时 .py",
+    shortLabel: ".py",
+    shortcut: "4",
+    icon: Code2,
+  },
+];
 
 export const CenterStage: React.FC<CenterStageProps> = ({
   compiled,
@@ -42,8 +85,11 @@ export const CenterStage: React.FC<CenterStageProps> = ({
     selectAction,
     selectStep,
     selectSettings,
-    stageMode,
-    setStageMode,
+    stageView,
+    setStageView,
+    focusMode,
+    toggleFocusMode,
+    autoRender,
     showSchematicOverlay,
     setShowSchematicOverlay,
     showLogDrawer,
@@ -67,10 +113,25 @@ export const CenterStage: React.FC<CenterStageProps> = ({
     showToast,
   } = useWorkbenchStore();
 
+  const [splitLeftMode, setSplitLeftMode] = useState<"canvas" | "video">(
+    "canvas"
+  );
+  const prevVideoUrlRef = useRef<string | null>(videoUrl);
   const logsEndRef = useRef<HTMLDivElement | null>(null);
+
   const isRendering = renderStatus === "queued" || renderStatus === "running";
   const hasUnrenderedChanges =
-    videoUrl !== null && lastRenderedCode !== null && lastRenderedCode !== effectiveCode;
+    videoUrl !== null &&
+    lastRenderedCode !== null &&
+    lastRenderedCode !== effectiveCode;
+
+  // In split mode, automatically preview newly rendered video on the left when a fresh render finishes
+  useEffect(() => {
+    if (videoUrl && videoUrl !== prevVideoUrlRef.current && stageView === "split") {
+      setSplitLeftMode("video");
+    }
+    prevVideoUrlRef.current = videoUrl;
+  }, [videoUrl, stageView]);
 
   useEffect(() => {
     if (showLogDrawer && logsEndRef.current) {
@@ -121,7 +182,9 @@ export const CenterStage: React.FC<CenterStageProps> = ({
       }
     }
     if (renderError.lineNumber !== null) {
-      setStageMode("code");
+      if (stageView !== "split") {
+        setStageView("code");
+      }
     }
   };
 
@@ -130,59 +193,281 @@ export const CenterStage: React.FC<CenterStageProps> = ({
       /[^\w-]/g,
       "_"
     );
-    downloadTextFile(`${safeName}.py`, effectiveCode, "text/x-python;charset=utf-8");
+    downloadTextFile(
+      `${safeName}.py`,
+      effectiveCode,
+      "text/x-python;charset=utf-8"
+    );
     showToast(`已导出 ${safeName}.py`, "success");
   };
 
-  const aspectClass =
-    document.settings.aspectRatio === "9:16"
-      ? "aspect-[9/16] h-full max-w-full"
-      : document.settings.aspectRatio === "1:1"
-      ? "aspect-square h-full max-w-full"
-      : "aspect-video w-full max-h-full";
+  const frameBounds = getFrameBounds(document.settings.aspectRatio);
+  const showingVideo =
+    videoUrl !== null &&
+    (stageView === "video" ||
+      (stageView === "split" && splitLeftMode === "video"));
+
+  const renderProgressCard = (
+    <div className="absolute inset-0 bg-[#0B1120]/75 backdrop-blur-[2px] flex flex-col items-center justify-center p-5 z-30">
+      <div className="w-full max-w-sm rounded-2xl bg-[#131C31]/95 border border-sky-400/35 p-4 shadow-2xl space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
+            <Loader2 className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
+            <span>正在调用 Manim CE 渲染</span>
+          </div>
+          <span className="text-sm font-mono font-bold text-sky-300 tabular-nums">
+            {Math.round(renderProgress)}%
+          </span>
+        </div>
+
+        <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-400 to-amber-300 transition-all duration-300"
+            style={{ width: `${Math.max(6, renderProgress)}%` }}
+          />
+        </div>
+
+        <div className="flex items-center justify-between text-xs text-slate-400 gap-2">
+          <span className="truncate">{renderStage || "准备渲染环境..."}</span>
+          <button
+            type="button"
+            onClick={() => setShowLogDrawer(true)}
+            className="shrink-0 text-sky-400 hover:text-sky-300 font-medium"
+          >
+            查看实时日志
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderCanvasPanel = (isSplit: boolean) => (
+    <div className="w-full h-full flex flex-col min-h-0 gap-2 relative">
+      <div className="flex-1 min-h-0 relative overflow-hidden">
+        <SchematicOverlay
+          document={document}
+          selectedObjectId={selectedObjectId}
+          onSelectObject={selectObject}
+          onSelectBackground={selectSettings}
+          interactive
+        />
+        {isRendering && renderProgressCard}
+      </div>
+
+      {/* Slim non-overlapping Canvas Status & Quick-Render Strip */}
+      <div className="shrink-0 px-3 py-1.5 rounded-xl bg-[#0F172A]/90 border border-slate-400/15 flex items-center justify-between gap-2 text-[11px]">
+        <div className="flex items-center gap-2 text-slate-400 min-w-0">
+          <span className="font-mono text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-1.5 py-0.5 rounded shrink-0">
+            {document.settings.aspectRatio} · {frameBounds.width.toFixed(1)}×
+            {frameBounds.height.toFixed(0)}
+          </span>
+          {!isSplit && (
+            <span className="truncate hidden md:inline">
+              直接拖拽排布（磁吸对齐 · 按住 Alt 自由微调）
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {!isRendering && !videoUrl && (
+            <button
+              type="button"
+              onClick={onTriggerRender}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-sm transition-colors"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              立即渲染视频
+            </button>
+          )}
+          {!isRendering && videoUrl && hasUnrenderedChanges && (
+            <button
+              type="button"
+              onClick={onTriggerRender}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition-colors"
+            >
+              <Sparkles className="w-3 h-3 text-amber-400" />
+              重新渲染
+            </button>
+          )}
+          {!isRendering && videoUrl && !hasUnrenderedChanges && !isSplit && (
+            <button
+              type="button"
+              onClick={() => setStageView("video")}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-sky-300 border border-sky-400/25 transition-colors"
+            >
+              <Film className="w-3 h-3" />
+              播放已渲染视频
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderVideoPanel = (isSplit: boolean) => (
+    <div className="w-full h-full flex flex-col min-h-0 relative">
+      {/* Unrendered edits pill — hidden whenever ErrorBanner or rendering overlay is visible */}
+      {hasUnrenderedChanges && !isRendering && !renderError && (
+        <button
+          type="button"
+          onClick={onTriggerRender}
+          className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#131C31]/95 hover:bg-[#182235] border border-amber-400/45 text-[11px] text-amber-200 shadow-lg backdrop-blur-md transition-all whitespace-nowrap"
+        >
+          <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+          <span>
+            {isSplit
+              ? "参数已更新，点击重渲染"
+              : "参数已更新，点击「渲染预览」生成最新动画 (Ctrl+Enter)"}
+          </span>
+        </button>
+      )}
+
+      {videoUrl ? (
+        <div className="flex-1 min-h-0 relative">
+          <VideoPlayer
+            src={videoUrl}
+            sceneClassName={document.settings.sceneClassName}
+            timeline={document.timeline}
+            aspectRatio={document.settings.aspectRatio}
+            compact={isSplit}
+            overlay={
+              showSchematicOverlay ? (
+                <SchematicOverlay
+                  document={document}
+                  selectedObjectId={selectedObjectId}
+                  onSelectObject={selectObject}
+                  overlayMode
+                  interactive={false}
+                />
+              ) : undefined
+            }
+          />
+          {isRendering && renderProgressCard}
+        </div>
+      ) : (
+        /* Friendly prompt before first video render */
+        <div className="flex-1 min-h-0 flex flex-col gap-2 relative">
+          <div className="flex-1 min-h-0 relative overflow-hidden">
+            <SchematicOverlay
+              document={document}
+              selectedObjectId={selectedObjectId}
+              onSelectObject={selectObject}
+              onSelectBackground={selectSettings}
+              interactive
+            />
+            {isRendering && renderProgressCard}
+          </div>
+          {!isRendering && (
+            <div className="shrink-0 px-3.5 py-2 rounded-xl bg-[#0F172A]/95 border border-slate-400/20 flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-300 truncate">
+                尚未渲染视频，点击右侧按钮生成高清 Manim 动画（Ctrl+Enter）
+              </span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!isSplit && (
+                  <button
+                    type="button"
+                    onClick={() => setStageView("canvas")}
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors"
+                  >
+                    画布排布
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onTriggerRender}
+                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 transition-colors"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  立即渲染视频
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderCodePanel = (isCompact = false) => (
+    <CodeViewer
+      code={effectiveCode}
+      activeRange={activeRange}
+      errorLine={highlightedErrorLine}
+      unlocked={codeEditUnlocked}
+      compact={isCompact}
+      onUnlock={() => unlockCodeEdit(effectiveCode)}
+      onRestoreSync={() => {
+        restoreVisualSync();
+        showToast("已恢复与可视化积木实时同步", "info");
+      }}
+      onChangeCode={(next) => setCustomCode(next)}
+      onCopy={() => showToast("已复制 Manim Python 源码", "success")}
+      onDownload={handleDownloadPy}
+    />
+  );
 
   return (
     <section className="flex-1 min-w-0 min-h-0 flex flex-col bg-[#0B1120] overflow-hidden">
-      {/* Stage Header */}
-      <div className="h-11 shrink-0 px-4 border-b border-slate-400/15 bg-[#0F172A]/85 flex items-center justify-between gap-3">
-        {/* Segmented Switcher */}
-        <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0B1120] border border-slate-400/15">
-          <button
-            type="button"
-            onClick={() => setStageMode("video")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-all ${
-              stageMode === "video"
-                ? "bg-[#182235] text-sky-300 shadow-sm border border-sky-400/25"
-                : "text-slate-400 hover:text-slate-200 border border-transparent"
-            }`}
-          >
-            <Film className="w-3.5 h-3.5" />
-            视频预览
-          </button>
-          <button
-            type="button"
-            onClick={() => setStageMode("code")}
-            className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-all ${
-              stageMode === "code"
-                ? "bg-[#182235] text-sky-300 shadow-sm border border-sky-400/25"
-                : "text-slate-400 hover:text-slate-200 border border-transparent"
-            }`}
-          >
-            <Code2 className="w-3.5 h-3.5" />
-            实时 .py 源码
-            {codeEditUnlocked && (
-              <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-            )}
-          </button>
+      {/* 4-Mode Stage Header */}
+      <div className="h-11 shrink-0 px-3 border-b border-slate-400/15 bg-[#0F172A]/90 flex items-center justify-between gap-2 overflow-x-auto">
+        {/* Segmented 4-Mode Switcher */}
+        <div className="inline-flex items-center p-0.5 rounded-lg bg-[#0B1120] border border-slate-400/15 shrink-0">
+          {STAGE_TABS.map((tab) => {
+            const Icon = tab.icon;
+            const active = stageView === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStageView(tab.id)}
+                title={`${tab.label} (快捷键 ${tab.shortcut})`}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all whitespace-nowrap ${
+                  active
+                    ? "bg-[#182235] text-sky-300 shadow-sm border border-sky-400/30"
+                    : "text-slate-400 hover:text-slate-200 border border-transparent"
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5 shrink-0" />
+                <span className="hidden lg:inline">{tab.label}</span>
+                <span className="lg:hidden">{tab.shortLabel}</span>
+                {tab.id === "code" && codeEditUnlocked && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-amber-400"
+                    title="代码自由编辑模式已解锁"
+                  />
+                )}
+              </button>
+            );
+          })}
         </div>
 
         {/* Right Controls */}
-        <div className="flex items-center gap-2">
-          {stageMode === "video" && videoUrl && (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Subtle live auto-render status pill */}
+          {autoRender && (
+            <span
+              className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-400/30 whitespace-nowrap"
+              title="自动预览已开启：改动参数后自动防抖渲染"
+            >
+              <span
+                className={`w-1.5 h-1.5 rounded-full ${
+                  isRendering
+                    ? "bg-sky-400 animate-ping"
+                    : "bg-emerald-400 animate-pulse"
+                }`}
+              />
+              <span className="hidden xl:inline">
+                {isRendering ? "自动渲染中" : "自动预览"}
+              </span>
+            </span>
+          )}
+
+          {/* Schematic overlay toggle over rendered video */}
+          {showingVideo && (
             <button
               type="button"
               onClick={() => setShowSchematicOverlay(!showSchematicOverlay)}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
                 showSchematicOverlay
                   ? "bg-sky-500/15 text-sky-300 border-sky-400/35"
                   : "bg-[#131C31] text-slate-300 border-slate-400/15 hover:bg-[#182235]"
@@ -190,32 +475,35 @@ export const CenterStage: React.FC<CenterStageProps> = ({
               title="在视频上叠加 Manim 世界坐标与积木位置示意图"
             >
               <Grid2x2 className="w-3.5 h-3.5" />
-              叠加坐标示意图
+              <span className="hidden xl:inline">叠加示意图</span>
             </button>
           )}
 
+          {/* Last render duration / cache hit badge */}
           {lastRenderDurationMs !== null && renderStatus === "done" && (
-            <span className="hidden lg:inline-flex items-center gap-1 text-[11px] text-slate-400 bg-[#131C31] border border-slate-400/15 px-2 py-1 rounded-lg">
+            <span className="hidden 2xl:inline-flex items-center gap-1 text-[11px] text-slate-400 bg-[#131C31] border border-slate-400/15 px-2 py-1 rounded-lg whitespace-nowrap">
               <Zap className="w-3 h-3 text-amber-400" />
               {lastRenderCacheHit
                 ? "缓存命中"
-                : `上次渲染 ${(lastRenderDurationMs / 1000).toFixed(1)}s`}
+                : `${(lastRenderDurationMs / 1000).toFixed(1)}s`}
             </span>
           )}
 
+          {/* Render Logs Drawer Toggle */}
           <button
             type="button"
             onClick={() => setShowLogDrawer(!showLogDrawer)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors ${
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
               showLogDrawer
                 ? "bg-slate-700/80 text-slate-100 border-slate-500/40"
                 : "bg-[#131C31] text-slate-300 border-slate-400/15 hover:bg-[#182235]"
             }`}
+            title="展开或收起 Manim 实时渲染日志流 (SSE)"
           >
             <Terminal className="w-3.5 h-3.5 text-slate-400" />
-            <span>渲染日志</span>
+            <span className="hidden sm:inline">日志</span>
             {renderLogs.length > 0 && (
-              <span className="text-[10px] font-mono bg-slate-800 px-1.5 rounded text-slate-400">
+              <span className="text-[10px] font-mono bg-slate-800 px-1 rounded text-slate-400">
                 {renderLogs.length}
               </span>
             )}
@@ -225,11 +513,35 @@ export const CenterStage: React.FC<CenterStageProps> = ({
               <ChevronUp className="w-3 h-3" />
             )}
           </button>
+
+          {/* Focus Mode Toggle */}
+          <button
+            type="button"
+            onClick={toggleFocusMode}
+            title={focusMode ? "退出专注全屏 (F)" : "专注全屏：隐藏左右侧栏 (F)"}
+            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+              focusMode
+                ? "bg-sky-500/20 text-sky-200 border-sky-400/45 shadow-sm"
+                : "bg-[#131C31] text-slate-300 border-slate-400/15 hover:bg-[#182235] hover:text-white"
+            }`}
+          >
+            {focusMode ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5 text-sky-300" />
+                <span className="hidden md:inline">退出全屏</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5" />
+                <span className="hidden md:inline">专注全屏</span>
+              </>
+            )}
+          </button>
         </div>
       </div>
 
       {/* Main Stage Body */}
-      <div className="flex-1 min-h-0 flex flex-col p-3.5 gap-3 overflow-hidden relative">
+      <div className="flex-1 min-h-0 flex flex-col p-3 gap-2.5 overflow-hidden relative">
         {/* Structured Friendly Error Card */}
         {renderError && (
           <div className="shrink-0">
@@ -243,127 +555,86 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           </div>
         )}
 
-        {/* Stage Content: Video Preview OR CodeMirror 6 */}
-        <div className="flex-1 min-h-0 relative flex items-center justify-center overflow-hidden">
-          {stageMode === "video" ? (
-            <div className="w-full h-full flex items-center justify-center relative">
-              {/* Unrendered edits banner pill */}
-              {hasUnrenderedChanges && !isRendering && !renderError && (
-                <button
-                  type="button"
-                  onClick={onTriggerRender}
-                  className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#131C31]/95 hover:bg-[#182235] border border-amber-400/45 text-xs text-amber-200 shadow-lg backdrop-blur-md transition-all"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>参数已更新，点击「渲染预览」生成最新动画 (Ctrl+Enter)</span>
-                </button>
-              )}
-
-              {/* Aspect-ratio stage frame */}
+        {/* Slim Live Render Bar when in Code-only view */}
+        {isRendering && stageView === "code" && (
+          <div className="shrink-0 px-3 py-2 rounded-xl bg-[#131C31] border border-sky-400/30 flex items-center gap-3 text-xs">
+            <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
+            <span className="text-slate-200 truncate">
+              {renderStage || "正在调用 Manim CE 渲染..."}
+            </span>
+            <div className="flex-1 max-w-[180px] h-1.5 rounded-full bg-slate-800 overflow-hidden">
               <div
-                className={`${aspectClass} relative rounded-2xl overflow-hidden border border-slate-400/20 shadow-2xl bg-[#070B14] flex items-center justify-center`}
-              >
-                {videoUrl ? (
-                  <>
-                    <video
-                      key={videoUrl}
-                      src={videoUrl}
-                      controls
-                      autoPlay
-                      loop
-                      playsInline
-                      className="w-full h-full object-contain bg-black"
-                    />
-                    {showSchematicOverlay && (
-                      <div className="absolute inset-0 pointer-events-none">
-                        <SchematicOverlay
-                          document={document}
-                          selectedObjectId={selectedObjectId}
-                          onSelectObject={selectObject}
-                          overlayMode
-                        />
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  /* Before first render: instant 0ms interactive 2D Manim coordinate schematic */
-                  <div className="w-full h-full relative">
-                    <SchematicOverlay
-                      document={document}
-                      selectedObjectId={selectedObjectId}
-                      onSelectObject={selectObject}
-                    />
-                    {!isRendering && (
-                      <div className="absolute bottom-3.5 left-1/2 -translate-x-1/2 flex items-center gap-2.5 px-4 py-2 rounded-full bg-[#0F172A]/90 border border-slate-400/25 shadow-xl backdrop-blur-md">
-                        <span className="text-xs text-slate-300">
-                          2D 布局实时示意图（点击积木可选中）
-                        </span>
-                        <button
-                          type="button"
-                          onClick={onTriggerRender}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 transition-colors"
-                        >
-                          <Play className="w-3 h-3 fill-current" />
-                          立即渲染视频
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* Live Rendering Progress Overlay */}
-                {isRendering && (
-                  <div className="absolute inset-0 bg-[#0B1120]/75 backdrop-blur-[2px] flex flex-col items-center justify-center p-6 z-20">
-                    <div className="w-full max-w-sm rounded-2xl bg-[#131C31]/95 border border-sky-400/30 p-5 shadow-2xl space-y-3.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-                          <Loader2 className="w-4 h-4 text-sky-400 animate-spin" />
-                          <span>正在调用 Manim CE 渲染</span>
-                        </div>
-                        <span className="text-sm font-mono font-bold text-sky-300">
-                          {Math.round(renderProgress)}%
-                        </span>
-                      </div>
-
-                      <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-gradient-to-r from-sky-400 via-blue-400 to-amber-300 transition-all duration-300"
-                          style={{ width: `${Math.max(6, renderProgress)}%` }}
-                        />
-                      </div>
-
-                      <div className="flex items-center justify-between text-xs text-slate-400">
-                        <span className="truncate">{renderStage || "准备渲染环境..."}</span>
-                        <button
-                          type="button"
-                          onClick={() => setShowLogDrawer(true)}
-                          className="shrink-0 text-sky-400 hover:text-sky-300 ml-2"
-                        >
-                          查看实时日志
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="w-full h-full">
-              <CodeViewer
-                code={effectiveCode}
-                activeRange={activeRange}
-                errorLine={highlightedErrorLine}
-                unlocked={codeEditUnlocked}
-                onUnlock={() => unlockCodeEdit(effectiveCode)}
-                onRestoreSync={() => {
-                  restoreVisualSync();
-                  showToast("已恢复与可视化积木实时同步", "info");
-                }}
-                onChangeCode={(next) => setCustomCode(next)}
-                onCopy={() => showToast("已复制 Manim Python 源码", "success")}
-                onDownload={handleDownloadPy}
+                className="h-full rounded-full bg-gradient-to-r from-sky-400 to-cyan-300 transition-all duration-300"
+                style={{ width: `${Math.max(6, renderProgress)}%` }}
               />
             </div>
+            <span className="font-mono text-sky-300 font-semibold tabular-nums shrink-0">
+              {Math.round(renderProgress)}%
+            </span>
+          </div>
+        )}
+
+        {/* 4 Stage Views */}
+        <div className="flex-1 min-h-0 relative overflow-hidden">
+          {stageView === "canvas" && renderCanvasPanel(false)}
+
+          {stageView === "video" && renderVideoPanel(false)}
+
+          {stageView === "split" && (
+            <div className="w-full h-full grid grid-cols-2 gap-3 min-h-0 overflow-hidden">
+              {/* Left Half: Toggleable Interactive Canvas / Pro Video Player */}
+              <div className="min-w-0 min-h-0 flex flex-col gap-2 overflow-hidden">
+                <div className="shrink-0 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-[#0F172A] border border-slate-400/15">
+                  <div className="inline-flex items-center p-0.5 rounded-md bg-[#0B1120] border border-slate-400/15">
+                    <button
+                      type="button"
+                      onClick={() => setSplitLeftMode("canvas")}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                        splitLeftMode === "canvas"
+                          ? "bg-[#182235] text-sky-300 border border-sky-400/30"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      <MousePointer2 className="w-3 h-3" />
+                      交互画布
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSplitLeftMode("video")}
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                        splitLeftMode === "video"
+                          ? "bg-[#182235] text-sky-300 border border-sky-400/30"
+                          : "text-slate-400 hover:text-slate-200 border border-transparent"
+                      }`}
+                    >
+                      <Film className="w-3 h-3" />
+                      视频预览
+                      {videoUrl && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                      )}
+                    </button>
+                  </div>
+                  <span className="text-[10px] text-slate-400 hidden xl:inline truncate">
+                    所见即源码 · 拖拽实时同步 .py
+                  </span>
+                </div>
+
+                <div className="flex-1 min-h-0 overflow-hidden">
+                  {splitLeftMode === "canvas"
+                    ? renderCanvasPanel(true)
+                    : renderVideoPanel(true)}
+                </div>
+              </div>
+
+              {/* Right Half: Live CodeMirror 6 */}
+              <div className="min-w-0 min-h-0 overflow-hidden">
+                {renderCodePanel(true)}
+              </div>
+            </div>
+          )}
+
+          {stageView === "code" && (
+            <div className="w-full h-full">{renderCodePanel(false)}</div>
           )}
         </div>
 
@@ -371,11 +642,13 @@ export const CenterStage: React.FC<CenterStageProps> = ({
         {showLogDrawer && (
           <div className="h-36 shrink-0 rounded-xl border border-slate-400/15 bg-[#080D1A] flex flex-col overflow-hidden">
             <div className="px-3 py-1.5 bg-[#131C31] border-b border-slate-400/10 flex items-center justify-between text-[11px] text-slate-300">
-              <div className="flex items-center gap-2">
-                <Terminal className="w-3.5 h-3.5 text-sky-400" />
-                <span className="font-medium">Manim 实时渲染日志流 (SSE)</span>
+              <div className="flex items-center gap-2 min-w-0">
+                <Terminal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span className="font-medium shrink-0">
+                  Manim 实时渲染日志流 (SSE)
+                </span>
                 {renderStage && (
-                  <span className="text-slate-400 truncate max-w-[260px]">
+                  <span className="text-slate-400 truncate">
                     · {renderStage}
                   </span>
                 )}
@@ -383,7 +656,7 @@ export const CenterStage: React.FC<CenterStageProps> = ({
               <button
                 type="button"
                 onClick={() => setShowLogDrawer(false)}
-                className="text-slate-400 hover:text-slate-200"
+                className="text-slate-400 hover:text-slate-200 shrink-0 ml-2"
               >
                 收起
               </button>
