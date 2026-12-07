@@ -1,4 +1,4 @@
-"""Tests for preflight AST validation and environment capability gating."""
+"""Tests for preflight AST validation, transparent MP4 rejection, and capability gating."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def _make_env(
     return EnvCheckResponse(
         readyForBasic=ready_basic,
         readyForLatex=ready_latex,
-        workDir=r"C:\manim_studio_work" if ascii_ok else r"C:\中文\work",
+        workDir=r"C:\manim_stage_work" if ascii_ok else r"C:\中文\work",
         workDirAsciiOk=ascii_ok,
         platform="Windows",
         tools=EnvToolsMap(
@@ -22,7 +22,7 @@ def _make_env(
             manim=ToolCheckResult(
                 name="Manim CE",
                 status="ok" if ready_basic else "missing",
-                version="0.19.0" if ready_basic else None,
+                version="0.22.1" if ready_basic else None,
                 detail="ok" if ready_basic else "missing",
             ),
             ffmpeg=ToolCheckResult(
@@ -43,7 +43,7 @@ def _make_env(
                 detail="ok" if ready_latex else "missing",
             ),
             miktexAutoInstall=ToolCheckResult(
-                name="MiKTeX 自动装包",
+                name="MiKTeX Auto-Install",
                 status="ok" if ready_latex else "na",
                 detail="ok",
             ),
@@ -63,12 +63,41 @@ def test_preflight_valid_basic_scene() -> None:
     assert err is None
 
 
+def test_preflight_rejects_transparent_mp4_in_both_languages() -> None:
+    code = "class Demo(Scene):\n    pass\n"
+    err_en = preflight_check(
+        code, "Demo", False, _make_env(), output_format="mp4", transparent=True, lang="en"
+    )
+    assert err_en is not None
+    assert err_en.category == "syntax"
+    assert "MP4" in err_en.title
+
+    err_zh = preflight_check(
+        code, "Demo", False, _make_env(), output_format="mp4", transparent=True, lang="zh"
+    )
+    assert err_zh is not None
+    assert "透明" in err_zh.title
+
+    # WebM, GIF, and PNG allow transparent=True
+    for fmt in ("webm", "gif", "png"):
+        assert (
+            preflight_check(
+                code, "Demo", False, _make_env(), output_format=fmt, transparent=True, lang="en"
+            )
+            is None
+        )
+
+
 def test_preflight_rejects_invalid_scene_class_name() -> None:
     code = "class Demo(Scene):\n    pass\n"
-    err = preflight_check(code, "123Invalid", requires_latex=False, env_status=_make_env())
-    assert err is not None
-    assert err.category == "syntax"
-    assert "场景类名" in err.title
+    err_en = preflight_check(code, "123Invalid", requires_latex=False, env_status=_make_env(), lang="en")
+    assert err_en is not None
+    assert err_en.category == "syntax"
+    assert "Invalid scene class name" in err_en.title
+
+    err_zh = preflight_check(code, "123Invalid", requires_latex=False, env_status=_make_env(), lang="zh")
+    assert err_zh is not None
+    assert "场景类名" in err_zh.title
 
 
 def test_preflight_extracts_syntax_error_line_number() -> None:
@@ -86,11 +115,7 @@ def test_preflight_extracts_syntax_error_line_number() -> None:
 
 
 def test_preflight_rejects_missing_scene_class() -> None:
-    code = (
-        "from manim import *\n"
-        "class OtherScene(Scene):\n"
-        "    pass\n"
-    )
+    code = "from manim import *\nclass OtherScene(Scene):\n    pass\n"
     err = preflight_check(code, "TargetScene", requires_latex=False, env_status=_make_env())
     assert err is not None
     assert err.category == "syntax"
@@ -145,7 +170,6 @@ def test_preflight_allows_axes_without_numbers_in_basic_mode() -> None:
 
 
 def test_preflight_brace_get_tex_vs_get_text_and_number_line() -> None:
-    # Brace.get_tex requires LaTeX
     brace_tex_code = (
         "from manim import *\n"
         "class BraceTexScene(Scene):\n"
@@ -161,14 +185,13 @@ def test_preflight_brace_get_tex_vs_get_text_and_number_line() -> None:
     assert err is not None
     assert err.category == "env"
 
-    # Brace.get_text does NOT require LaTeX
     brace_text_code = (
         "from manim import *\n"
         "class BraceTextScene(Scene):\n"
         "    def construct(self):\n"
         "        c = Circle()\n"
         "        b = Brace(c, DOWN)\n"
-        "        lbl = b.get_text('直径')\n"
+        "        lbl = b.get_text('Diameter')\n"
         "        self.play(Create(VGroup(b, lbl)))\n"
     )
     assert (
@@ -181,7 +204,6 @@ def test_preflight_brace_get_tex_vs_get_text_and_number_line() -> None:
         is None
     )
 
-    # NumberLine(include_numbers=True) requires LaTeX; include_numbers=False does not
     nl_latex = (
         "from manim import *\n"
         "class NLScene(Scene):\n"

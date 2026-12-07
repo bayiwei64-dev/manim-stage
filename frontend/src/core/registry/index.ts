@@ -1,6 +1,7 @@
 import { sanitizeIdentifier } from "../codegen/pyFormat";
 import type {
   AnimationType,
+  Language,
   ObjectType,
   SceneObject,
   TimelineAction,
@@ -14,9 +15,11 @@ import { indicateDescriptor } from "./animations/indicate";
 import { moveToDescriptor } from "./animations/moveTo";
 import { scaleDescriptor } from "./animations/scale";
 import { setColorDescriptor } from "./animations/setColor";
+import { setValueDescriptor } from "./animations/setValue";
 import { shiftDescriptor } from "./animations/shift";
 import { transformMatchingTexDescriptor } from "./animations/transformMatchingTex";
 import { writeDescriptor } from "./animations/write";
+import { areaDescriptor } from "./objects/area";
 import { arrowDescriptor } from "./objects/arrow";
 import { axesDescriptor } from "./objects/axes";
 import { braceDescriptor } from "./objects/brace";
@@ -29,6 +32,7 @@ import { numberLineDescriptor } from "./objects/numberLine";
 import { rectangleDescriptor } from "./objects/rectangle";
 import { surroundingRectangleDescriptor } from "./objects/surroundingRectangle";
 import { textDescriptor } from "./objects/text";
+import { valueTrackerDescriptor } from "./objects/valueTracker";
 import type { AnimationDescriptor, ObjectDescriptor } from "./types";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -37,7 +41,9 @@ export const objectRegistry: Record<ObjectType, ObjectDescriptor<any, any>> = {
   text: textDescriptor,
   axes: axesDescriptor,
   function_plot: functionPlotDescriptor,
+  area: areaDescriptor,
   number_line: numberLineDescriptor,
+  value_tracker: valueTrackerDescriptor,
   circle: circleDescriptor,
   rectangle: rectangleDescriptor,
   dot: dotDescriptor,
@@ -53,7 +59,9 @@ export const OBJECT_LIST: ObjectDescriptor<any, any>[] = [
   textDescriptor,
   axesDescriptor,
   functionPlotDescriptor,
+  areaDescriptor,
   numberLineDescriptor,
+  valueTrackerDescriptor,
   circleDescriptor,
   rectangleDescriptor,
   dotDescriptor,
@@ -76,6 +84,7 @@ export const animationRegistry: Record<AnimationType, AnimationDescriptor<any>> 
   move_to: moveToDescriptor,
   shift: shiftDescriptor,
   scale: scaleDescriptor,
+  set_value: setValueDescriptor,
   fade_out: fadeOutDescriptor,
 };
 
@@ -92,6 +101,7 @@ export const ANIMATION_LIST: AnimationDescriptor<any>[] = [
   moveToDescriptor,
   shiftDescriptor,
   scaleDescriptor,
+  setValueDescriptor,
   fadeOutDescriptor,
 ];
 
@@ -106,8 +116,71 @@ export function doesObjectRequireLatex(obj: SceneObject): boolean {
   return Boolean(descriptor.requiresLatex);
 }
 
+export function isObjectNonVisual(obj: SceneObject): boolean {
+  return Boolean(objectRegistry[obj.type]?.isNonVisual);
+}
+
+/**
+ * Returns the linked `value_tracker` ID if an object uses `always_redraw` driven by a tracker
+ * (`area` with trackerId, dynamic curve `dot` with axesId+functionPlotId+trackerId, or
+ * dynamic tangent `line` with mode="tangent"+axesId+functionPlotId+trackerId).
+ */
+export function getBoundTrackerId(obj: SceneObject): string | undefined {
+  if (obj.type === "area") {
+    const tid = obj.props.trackerId?.trim();
+    return tid || undefined;
+  }
+  if (obj.type === "dot") {
+    const axesId = obj.props.axesId?.trim();
+    const plotId = obj.props.functionPlotId?.trim();
+    const tid = obj.props.trackerId?.trim();
+    if (axesId && plotId && tid) {
+      return tid;
+    }
+    return undefined;
+  }
+  if (obj.type === "line" && obj.props.mode === "tangent") {
+    const axesId = obj.props.axesId?.trim();
+    const plotId = obj.props.functionPlotId?.trim();
+    const tid = obj.props.trackerId?.trim();
+    if (axesId && plotId && tid) {
+      return tid;
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
 export function getRecommendedEntranceAnimation(obj: SceneObject): AnimationType {
   return objectRegistry[obj.type]?.defaultEntranceAnimation ?? "fade_in";
+}
+
+export function getLocalizedObjectName(
+  descriptor: ObjectDescriptor<any, any>,
+  lang: Language = "zh",
+): string {
+  return lang === "en" ? descriptor.displayNameEn : descriptor.displayName;
+}
+
+export function getLocalizedObjectDescription(
+  descriptor: ObjectDescriptor<any, any>,
+  lang: Language = "zh",
+): string {
+  return lang === "en" ? descriptor.descriptionEn : descriptor.description;
+}
+
+export function getLocalizedAnimationName(
+  descriptor: AnimationDescriptor<any>,
+  lang: Language = "zh",
+): string {
+  return lang === "en" ? descriptor.displayNameEn : descriptor.displayName;
+}
+
+export function getLocalizedAnimationDescription(
+  descriptor: AnimationDescriptor<any>,
+  lang: Language = "zh",
+): string {
+  return lang === "en" ? descriptor.descriptionEn : descriptor.description;
 }
 
 function cloneValue<T>(value: T): T {
@@ -133,48 +206,84 @@ function nextUniqueDisplayName(prefix: string, existingNames: Set<string>): stri
 let actionSeqCounter = 1;
 
 /**
- * Creates a ready-to-use default SceneObject with unique id, Chinese name,
+ * Creates a ready-to-use default SceneObject with unique id, localized name,
  * sanitized unique Python varName, and smart reference auto-linking for
- * `function_plot` (links first `axes`), `surrounding_rectangle` and `brace`
- * (links last suitable non-lazy object).
+ * `function_plot`, `area`, `surrounding_rectangle`, and `brace`.
  */
 export function createDefaultObject(
   type: ObjectType,
   existingObjects: SceneObject[] = [],
+  lang: Language = "zh",
 ): SceneObject {
   const descriptor = objectRegistry[type];
   const existingIds = new Set(existingObjects.map((o) => o.id));
   const existingNames = new Set(existingObjects.map((o) => o.name));
   const existingVars = new Set(existingObjects.map((o) => o.varName));
 
-  const id = nextUniqueId(descriptor.defaultVarPrefix, existingIds);
-  const name = nextUniqueDisplayName(descriptor.defaultNamePrefix, existingNames);
+  let id: string;
+  let name: string;
+  let cleanVarName: string;
 
-  const cleanVarName = (() => {
+  if (type === "value_tracker") {
+    if (!existingIds.has("tracker_1") && !existingVars.has("t")) {
+      id = "tracker_1";
+      cleanVarName = sanitizeIdentifier("t", "tracker", existingVars);
+      name = lang === "en" ? "Tracker t" : "参数追踪器 t";
+    } else {
+      id = nextUniqueId("tracker", existingIds);
+      const namePrefix =
+        lang === "en" ? descriptor.defaultNamePrefixEn : descriptor.defaultNamePrefix;
+      name = nextUniqueDisplayName(namePrefix, existingNames);
+      let n = 1;
+      while (existingVars.has(`tracker_${n}`)) {
+        n += 1;
+      }
+      cleanVarName = sanitizeIdentifier(`tracker_${n}`, "tracker", existingVars);
+    }
+  } else {
+    id = nextUniqueId(descriptor.defaultVarPrefix, existingIds);
+    const namePrefix =
+      lang === "en" ? descriptor.defaultNamePrefixEn : descriptor.defaultNamePrefix;
+    name = nextUniqueDisplayName(namePrefix, existingNames);
     let n = 1;
     while (existingVars.has(`${descriptor.defaultVarPrefix}_${n}`)) {
       n += 1;
     }
-    return sanitizeIdentifier(
+    cleanVarName = sanitizeIdentifier(
       `${descriptor.defaultVarPrefix}_${n}`,
       descriptor.defaultVarPrefix,
       existingVars,
     );
-  })();
+  }
 
   const props = cloneValue(descriptor.defaultProps);
+
+  if (type === "text" && lang === "zh") {
+    props.content = "ManimStage 教学演示";
+  } else if (type === "brace" && lang === "zh") {
+    props.label = "长度标注";
+  }
 
   if (type === "function_plot") {
     const firstAxes = existingObjects.find((obj) => obj.type === "axes");
     if (firstAxes) {
       props.axesId = firstAxes.id;
     }
+  } else if (type === "area") {
+    const firstAxes = existingObjects.find((obj) => obj.type === "axes");
+    const firstPlot = existingObjects.find((obj) => obj.type === "function_plot");
+    const firstTracker = existingObjects.find((obj) => obj.type === "value_tracker");
+    if (firstAxes) props.axesId = firstAxes.id;
+    if (firstPlot) props.functionPlotId = firstPlot.id;
+    if (firstTracker) props.trackerId = firstTracker.id;
   } else if (type === "surrounding_rectangle" || type === "brace") {
     const candidate = [...existingObjects]
       .reverse()
       .find(
         (obj) =>
-          obj.type !== "surrounding_rectangle" && obj.type !== "brace",
+          !objectRegistry[obj.type]?.isNonVisual &&
+          obj.type !== "surrounding_rectangle" &&
+          obj.type !== "brace",
       );
     if (candidate) {
       props.targetId = candidate.id;
@@ -203,7 +312,8 @@ export function createDefaultObject(
 
 /**
  * Creates a default TimelineAction with unique id and smart defaults
- * (auto-linking `toObjectId` for `transform_matching_tex` when another `math_tex` exists).
+ * (auto-linking `toObjectId` for `transform_matching_tex` when another `math_tex` exists,
+ * and sensible `targetValue` for `set_value` on a `value_tracker`).
  */
 export function createDefaultAction(
   type: AnimationType,
@@ -223,6 +333,14 @@ export function createDefaultAction(
 
     if (nextCandidate) {
       params.toObjectId = nextCandidate.id;
+    }
+  } else if (type === "set_value") {
+    const tracker = existingObjects.find(
+      (obj) => obj.id === objectId && obj.type === "value_tracker",
+    );
+    if (tracker && tracker.type === "value_tracker") {
+      const nextVal = Math.min(tracker.props.max, tracker.props.initialValue + 2);
+      params.targetValue = Number(nextVal.toFixed(2));
     }
   }
 

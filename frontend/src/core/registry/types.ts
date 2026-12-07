@@ -3,6 +3,7 @@ import type {
   AnimationType,
   Diagnostic,
   EasingType,
+  Language,
   ObjectType,
   PlacementSpec,
   SceneObject,
@@ -24,8 +25,12 @@ export type LifecycleEffect = "enter" | "keep" | "morph_replace" | "exit";
 export interface InspectorFieldBase {
   key: string;
   label: string;
+  labelEn?: string;
   description?: string;
+  descriptionEn?: string;
+  helperTextEn?: string;
   placeholder?: string;
+  placeholderEn?: string;
   required?: boolean;
 }
 
@@ -65,7 +70,7 @@ export type InspectorFieldSpec =
     })
   | (InspectorFieldBase & {
       type: "select";
-      options: Array<{ value: string; label: string }>;
+      options: Array<{ value: string; label: string; labelEn?: string }>;
     })
   | (InspectorFieldBase & {
       type: "vec2";
@@ -73,21 +78,25 @@ export type InspectorFieldSpec =
       max?: number;
       step?: number;
       labels?: [string, string];
+      labelsEn?: [string, string];
     })
   | (InspectorFieldBase & {
       type: "range3";
       step?: number;
       labels?: [string, string, string];
+      labelsEn?: [string, string, string];
     })
   | (InspectorFieldBase & {
       type: "range2";
       step?: number;
       labels?: [string, string];
+      labelsEn?: [string, string];
       optional?: boolean;
     })
   | (InspectorFieldBase & {
       type: "stringList";
       itemPlaceholder?: string;
+      itemPlaceholderEn?: string;
     })
   | (InspectorFieldBase & {
       type: "objectRef";
@@ -103,6 +112,7 @@ export interface ObjectEmitContext {
   latexAvailable: boolean;
   defaultFont?: string;
   markUsesNumpy: () => void;
+  markNeedsTangentHelper: () => void;
   addDiagnostic: (diagnostic: Diagnostic) => void;
 }
 
@@ -112,13 +122,18 @@ export interface ObjectDescriptor<
 > {
   type: TType;
   displayName: string;
+  displayNameEn: string;
   description: string;
+  descriptionEn: string;
   category: ObjectCategory;
   icon: string;
+  /** True for non-visual controllers such as ValueTracker that never render on canvas. */
+  isNonVisual?: boolean;
   requiresLatex: boolean | ((props: TProps) => boolean);
   supportsPlacement: boolean;
   emitTiming: "top" | "lazy";
   defaultNamePrefix: string;
+  defaultNamePrefixEn: string;
   defaultVarPrefix: string;
   defaultColor: string;
   defaultPlacement?: PlacementSpec;
@@ -145,7 +160,9 @@ export interface AnimationEmitContext {
 export interface AnimationDescriptor<TType extends AnimationType = AnimationType> {
   type: TType;
   displayName: string;
+  displayNameEn: string;
   description: string;
+  descriptionEn: string;
   category: AnimationCategory;
   icon: string;
   lifecycleEffect: LifecycleEffect;
@@ -155,4 +172,36 @@ export interface AnimationDescriptor<TType extends AnimationType = AnimationType
   defaultParams: Record<string, unknown>;
   inspectorFields: InspectorFieldSpec[];
   emitAnimation: (action: TimelineAction, ctx: AnimationEmitContext) => string;
+}
+
+export function getLocalizedFieldLabel(
+  field: InspectorFieldSpec,
+  lang: Language = "zh",
+): string {
+  return lang === "en" ? field.labelEn ?? field.label : field.label;
+}
+
+export function getLocalizedFieldDescription(
+  field: InspectorFieldSpec,
+  lang: Language = "zh",
+): string | undefined {
+  return lang === "en"
+    ? field.descriptionEn ?? field.helperTextEn ?? field.description
+    : field.description;
+}
+
+export function getLocalizedFieldPlaceholder(
+  field: InspectorFieldSpec,
+  lang: Language = "zh",
+): string | undefined {
+  return lang === "en"
+    ? field.placeholderEn ?? field.placeholder
+    : field.placeholder;
+}
+
+export function getLocalizedDiagnosticMessage(
+  diag: Diagnostic,
+  lang: Language = "zh",
+): string {
+  return lang === "en" ? diag.messageEn ?? diag.message : diag.message;
 }

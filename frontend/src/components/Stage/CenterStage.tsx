@@ -1,9 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Check,
   ChevronDown,
   ChevronUp,
   Code2,
   Columns2,
+  Copy,
   Film,
   Grid2x2,
   Loader2,
@@ -21,6 +23,7 @@ import {
   getFrameBounds,
   type CompileResult,
 } from "../../core";
+import { useI18n, type MessageKey } from "../../i18n";
 import { useSceneStore } from "../../store/useSceneStore";
 import { useWorkbenchStore, type StageView } from "../../store/useWorkbenchStore";
 import { downloadTextFile } from "../../services/api";
@@ -37,36 +40,31 @@ interface CenterStageProps {
 
 const STAGE_TABS: Array<{
   id: StageView;
-  label: string;
-  shortLabel: string;
+  labelKey: MessageKey;
   shortcut: string;
   icon: React.FC<{ className?: string }>;
 }> = [
   {
     id: "canvas",
-    label: "画布排布",
-    shortLabel: "画布",
+    labelKey: "stageViewCanvas",
     shortcut: "1",
     icon: MousePointer2,
   },
   {
     id: "video",
-    label: "视频预览",
-    shortLabel: "视频",
+    labelKey: "stageViewVideo",
     shortcut: "2",
     icon: Film,
   },
   {
     id: "split",
-    label: "双栏分屏",
-    shortLabel: "分屏",
+    labelKey: "stageViewSplit",
     shortcut: "3",
     icon: Columns2,
   },
   {
     id: "code",
-    label: "实时 .py",
-    shortLabel: ".py",
+    labelKey: "stageViewCode",
     shortcut: "4",
     icon: Code2,
   },
@@ -77,9 +75,12 @@ export const CenterStage: React.FC<CenterStageProps> = ({
   effectiveCode,
   onTriggerRender,
 }) => {
+  const { lang, t } = useI18n();
   const document = useSceneStore((s) => s.document);
 
   const {
+    isPlayground,
+    setPlaygroundModalOpen,
     selection,
     selectObject,
     selectAction,
@@ -103,6 +104,8 @@ export const CenterStage: React.FC<CenterStageProps> = ({
     renderStage,
     renderLogs,
     videoUrl,
+    lastOutputFormat,
+    lastRenderTransparent,
     lastRenderedCode,
     lastRenderDurationMs,
     lastRenderCacheHit,
@@ -116,16 +119,18 @@ export const CenterStage: React.FC<CenterStageProps> = ({
   const [splitLeftMode, setSplitLeftMode] = useState<"canvas" | "video">(
     "canvas"
   );
+  const [copiedLocalPy, setCopiedLocalPy] = useState(false);
   const prevVideoUrlRef = useRef<string | null>(videoUrl);
   const logsEndRef = useRef<HTMLDivElement | null>(null);
 
   const isRendering = renderStatus === "queued" || renderStatus === "running";
   const hasUnrenderedChanges =
+    !isPlayground &&
     videoUrl !== null &&
     lastRenderedCode !== null &&
     lastRenderedCode !== effectiveCode;
 
-  // In split mode, automatically preview newly rendered video on the left when a fresh render finishes
+  // In split mode, automatically preview newly rendered media on the left when a fresh render finishes
   useEffect(() => {
     if (videoUrl && videoUrl !== prevVideoUrlRef.current && stageView === "split") {
       setSplitLeftMode("video");
@@ -188,17 +193,25 @@ export const CenterStage: React.FC<CenterStageProps> = ({
     }
   };
 
+  const handleCopyLocalPy = async () => {
+    try {
+      await navigator.clipboard.writeText(effectiveCode);
+      setCopiedLocalPy(true);
+      showToast(t("toastCopiedPy"), "success");
+      setTimeout(() => setCopiedLocalPy(false), 1800);
+    } catch {
+      showToast(t("toastCopyFailed"), "warning");
+    }
+  };
+
   const handleDownloadPy = () => {
     const safeName = (document.settings.sceneClassName || "scene").replace(
       /[^\w-]/g,
       "_"
     );
-    downloadTextFile(
-      `${safeName}.py`,
-      effectiveCode,
-      "text/x-python;charset=utf-8"
-    );
-    showToast(`已导出 ${safeName}.py`, "success");
+    const filename = `${safeName}.py`;
+    downloadTextFile(filename, effectiveCode, "text/x-python;charset=utf-8");
+    showToast(t("toastExportedPy", { filename }), "success");
   };
 
   const frameBounds = getFrameBounds(document.settings.aspectRatio);
@@ -213,7 +226,7 @@ export const CenterStage: React.FC<CenterStageProps> = ({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
             <Loader2 className="w-4 h-4 text-sky-400 animate-spin shrink-0" />
-            <span>正在调用 Manim CE 渲染</span>
+            <span>{t("stageRenderingTitle")}</span>
           </div>
           <span className="text-sm font-mono font-bold text-sky-300 tabular-nums">
             {Math.round(renderProgress)}%
@@ -228,13 +241,15 @@ export const CenterStage: React.FC<CenterStageProps> = ({
         </div>
 
         <div className="flex items-center justify-between text-xs text-slate-400 gap-2">
-          <span className="truncate">{renderStage || "准备渲染环境..."}</span>
+          <span className="truncate">
+            {renderStage || t("stageRenderingTitle")}
+          </span>
           <button
             type="button"
             onClick={() => setShowLogDrawer(true)}
             className="shrink-0 text-sky-400 hover:text-sky-300 font-medium"
           >
-            查看实时日志
+            {t("stageViewLogs")}
           </button>
         </div>
       </div>
@@ -254,7 +269,7 @@ export const CenterStage: React.FC<CenterStageProps> = ({
         {isRendering && renderProgressCard}
       </div>
 
-      {/* Slim non-overlapping Canvas Status & Quick-Render Strip */}
+      {/* Slim non-overlapping Canvas Status & Quick-Action Strip */}
       <div className="shrink-0 px-3 py-1.5 rounded-xl bg-[#0F172A]/90 border border-slate-400/15 flex items-center justify-between gap-2 text-[11px]">
         <div className="flex items-center gap-2 text-slate-400 min-w-0">
           <span className="font-mono text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-1.5 py-0.5 rounded shrink-0">
@@ -263,41 +278,75 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           </span>
           {!isSplit && (
             <span className="truncate hidden md:inline">
-              直接拖拽排布（磁吸对齐 · 按住 Alt 自由微调）
+              {isPlayground
+                ? t("stagePlaygroundBanner")
+                : t("stageSchematicCaption")}
             </span>
           )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {!isRendering && !videoUrl && (
-            <button
-              type="button"
-              onClick={onTriggerRender}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-sm transition-colors"
-            >
-              <Play className="w-3 h-3 fill-current" />
-              立即渲染视频
-            </button>
-          )}
-          {!isRendering && videoUrl && hasUnrenderedChanges && (
-            <button
-              type="button"
-              onClick={onTriggerRender}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition-colors"
-            >
-              <Sparkles className="w-3 h-3 text-amber-400" />
-              重新渲染
-            </button>
-          )}
-          {!isRendering && videoUrl && !hasUnrenderedChanges && !isSplit && (
-            <button
-              type="button"
-              onClick={() => setStageView("video")}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-sky-300 border border-sky-400/25 transition-colors"
-            >
-              <Film className="w-3 h-3" />
-              播放已渲染视频
-            </button>
+          {isPlayground ? (
+            <>
+              <button
+                type="button"
+                onClick={() => void handleCopyLocalPy()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-200 border border-indigo-400/35 transition-colors whitespace-nowrap"
+                title={t("stagePlaygroundBanner")}
+              >
+                {copiedLocalPy ? (
+                  <>
+                    <Check className="w-3 h-3 text-emerald-400" />
+                    {t("codeCopiedBtn")}
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3 h-3" />
+                    {t("stageCopyPyLocal")}
+                  </>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPlaygroundModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-sky-300 border border-sky-400/25 transition-colors whitespace-nowrap"
+              >
+                {t("playgroundBadge")}
+              </button>
+            </>
+          ) : (
+            <>
+              {!isRendering && !videoUrl && (
+                <button
+                  type="button"
+                  onClick={onTriggerRender}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 shadow-sm transition-colors whitespace-nowrap"
+                >
+                  <Play className="w-3 h-3 fill-current" />
+                  {t("stageRenderNow")}
+                </button>
+              )}
+              {!isRendering && videoUrl && hasUnrenderedChanges && (
+                <button
+                  type="button"
+                  onClick={onTriggerRender}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/40 transition-colors whitespace-nowrap"
+                >
+                  <Sparkles className="w-3 h-3 text-amber-400" />
+                  {t("renderBtn")}
+                </button>
+              )}
+              {!isRendering && videoUrl && !hasUnrenderedChanges && !isSplit && (
+                <button
+                  type="button"
+                  onClick={() => setStageView("video")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-sky-300 border border-sky-400/25 transition-colors whitespace-nowrap"
+                >
+                  <Film className="w-3 h-3" />
+                  {t("stageViewVideo")}
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -314,11 +363,7 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           className="absolute top-2.5 left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#131C31]/95 hover:bg-[#182235] border border-amber-400/45 text-[11px] text-amber-200 shadow-lg backdrop-blur-md transition-all whitespace-nowrap"
         >
           <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span>
-            {isSplit
-              ? "参数已更新，点击重渲染"
-              : "参数已更新，点击「渲染预览」生成最新动画 (Ctrl+Enter)"}
-          </span>
+          <span>{t("stageUnrenderedBanner")}</span>
         </button>
       )}
 
@@ -329,6 +374,8 @@ export const CenterStage: React.FC<CenterStageProps> = ({
             sceneClassName={document.settings.sceneClassName}
             timeline={document.timeline}
             aspectRatio={document.settings.aspectRatio}
+            outputFormat={lastOutputFormat}
+            transparent={lastRenderTransparent}
             compact={isSplit}
             overlay={
               showSchematicOverlay ? (
@@ -345,7 +392,7 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           {isRendering && renderProgressCard}
         </div>
       ) : (
-        /* Friendly prompt before first video render */
+        /* Friendly prompt before first video render (or calm Playground notice) */
         <div className="flex-1 min-h-0 flex flex-col gap-2 relative">
           <div className="flex-1 min-h-0 relative overflow-hidden">
             <SchematicOverlay
@@ -360,26 +407,39 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           {!isRendering && (
             <div className="shrink-0 px-3.5 py-2 rounded-xl bg-[#0F172A]/95 border border-slate-400/20 flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-300 truncate">
-                尚未渲染视频，点击右侧按钮生成高清 Manim 动画（Ctrl+Enter）
+                {isPlayground
+                  ? t("stagePlaygroundBanner")
+                  : t("stageCanvasEmptyVideo")}
               </span>
               <div className="flex items-center gap-1.5 shrink-0">
                 {!isSplit && (
                   <button
                     type="button"
                     onClick={() => setStageView("canvas")}
-                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors"
+                    className="px-2.5 py-1 rounded-lg text-[11px] font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap"
                   >
-                    画布排布
+                    {t("stageCanvasSwitchToCanvas")}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={onTriggerRender}
-                  className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 transition-colors"
-                >
-                  <Play className="w-3 h-3 fill-current" />
-                  立即渲染视频
-                </button>
+                {isPlayground ? (
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyLocalPy()}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-semibold bg-indigo-400 hover:bg-indigo-300 text-slate-950 transition-colors whitespace-nowrap"
+                  >
+                    <Copy className="w-3 h-3" />
+                    {t("stageCopyPyLocal")}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onTriggerRender}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg text-[11px] font-semibold bg-sky-400 hover:bg-sky-300 text-slate-950 transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-3 h-3 fill-current" />
+                    {t("stageRenderNow")}
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -398,10 +458,10 @@ export const CenterStage: React.FC<CenterStageProps> = ({
       onUnlock={() => unlockCodeEdit(effectiveCode)}
       onRestoreSync={() => {
         restoreVisualSync();
-        showToast("已恢复与可视化积木实时同步", "info");
+        showToast(t("toastRestoredSync"), "info");
       }}
       onChangeCode={(next) => setCustomCode(next)}
-      onCopy={() => showToast("已复制 Manim Python 源码", "success")}
+      onCopy={() => showToast(t("toastCopiedPy"), "success")}
       onDownload={handleDownloadPy}
     />
   );
@@ -415,12 +475,13 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           {STAGE_TABS.map((tab) => {
             const Icon = tab.icon;
             const active = stageView === tab.id;
+            const label = t(tab.labelKey);
             return (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => setStageView(tab.id)}
-                title={`${tab.label} (快捷键 ${tab.shortcut})`}
+                title={`${label} (${tab.shortcut})`}
                 className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-all whitespace-nowrap ${
                   active
                     ? "bg-[#182235] text-sky-300 shadow-sm border border-sky-400/30"
@@ -428,12 +489,11 @@ export const CenterStage: React.FC<CenterStageProps> = ({
                 }`}
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden lg:inline">{tab.label}</span>
-                <span className="lg:hidden">{tab.shortLabel}</span>
+                <span>{label}</span>
                 {tab.id === "code" && codeEditUnlocked && (
                   <span
                     className="w-1.5 h-1.5 rounded-full bg-amber-400"
-                    title="代码自由编辑模式已解锁"
+                    title={t("codeUnlockedCompact")}
                   />
                 )}
               </button>
@@ -444,10 +504,10 @@ export const CenterStage: React.FC<CenterStageProps> = ({
         {/* Right Controls */}
         <div className="flex items-center gap-1.5 shrink-0">
           {/* Subtle live auto-render status pill */}
-          {autoRender && (
+          {autoRender && !isPlayground && (
             <span
               className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-medium bg-emerald-500/10 text-emerald-300 border border-emerald-400/30 whitespace-nowrap"
-              title="自动预览已开启：改动参数后自动防抖渲染"
+              title={t("moreAutoPreview")}
             >
               <span
                 className={`w-1.5 h-1.5 rounded-full ${
@@ -456,13 +516,11 @@ export const CenterStage: React.FC<CenterStageProps> = ({
                     : "bg-emerald-400 animate-pulse"
                 }`}
               />
-              <span className="hidden xl:inline">
-                {isRendering ? "自动渲染中" : "自动预览"}
-              </span>
+              <span className="hidden xl:inline">{t("stageAutoRenderOn")}</span>
             </span>
           )}
 
-          {/* Schematic overlay toggle over rendered video */}
+          {/* Schematic overlay toggle over rendered media */}
           {showingVideo && (
             <button
               type="button"
@@ -472,10 +530,10 @@ export const CenterStage: React.FC<CenterStageProps> = ({
                   ? "bg-sky-500/15 text-sky-300 border-sky-400/35"
                   : "bg-[#131C31] text-slate-300 border-slate-400/15 hover:bg-[#182235]"
               }`}
-              title="在视频上叠加 Manim 世界坐标与积木位置示意图"
+              title={t("stageOverlayToggle")}
             >
               <Grid2x2 className="w-3.5 h-3.5" />
-              <span className="hidden xl:inline">叠加示意图</span>
+              <span className="hidden xl:inline">{t("stageOverlayToggle")}</span>
             </button>
           )}
 
@@ -484,41 +542,45 @@ export const CenterStage: React.FC<CenterStageProps> = ({
             <span className="hidden 2xl:inline-flex items-center gap-1 text-[11px] text-slate-400 bg-[#131C31] border border-slate-400/15 px-2 py-1 rounded-lg whitespace-nowrap">
               <Zap className="w-3 h-3 text-amber-400" />
               {lastRenderCacheHit
-                ? "缓存命中"
-                : `${(lastRenderDurationMs / 1000).toFixed(1)}s`}
+                ? t("stageCached")
+                : t("stageLastRender", {
+                    sec: (lastRenderDurationMs / 1000).toFixed(1),
+                  })}
             </span>
           )}
 
           {/* Render Logs Drawer Toggle */}
-          <button
-            type="button"
-            onClick={() => setShowLogDrawer(!showLogDrawer)}
-            className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
-              showLogDrawer
-                ? "bg-slate-700/80 text-slate-100 border-slate-500/40"
-                : "bg-[#131C31] text-slate-300 border-slate-400/15 hover:bg-[#182235]"
-            }`}
-            title="展开或收起 Manim 实时渲染日志流 (SSE)"
-          >
-            <Terminal className="w-3.5 h-3.5 text-slate-400" />
-            <span className="hidden sm:inline">日志</span>
-            {renderLogs.length > 0 && (
-              <span className="text-[10px] font-mono bg-slate-800 px-1 rounded text-slate-400">
-                {renderLogs.length}
-              </span>
-            )}
-            {showLogDrawer ? (
-              <ChevronDown className="w-3 h-3" />
-            ) : (
-              <ChevronUp className="w-3 h-3" />
-            )}
-          </button>
+          {!isPlayground && (
+            <button
+              type="button"
+              onClick={() => setShowLogDrawer(!showLogDrawer)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+                showLogDrawer
+                  ? "bg-slate-700/80 text-slate-100 border-slate-500/40"
+                  : "bg-[#131C31] text-slate-300 border-slate-400/15 hover:bg-[#182235]"
+              }`}
+              title={t("stageLogsTitle")}
+            >
+              <Terminal className="w-3.5 h-3.5 text-slate-400" />
+              <span className="hidden sm:inline">{t("stageLogs")}</span>
+              {renderLogs.length > 0 && (
+                <span className="text-[10px] font-mono bg-slate-800 px-1 rounded text-slate-400">
+                  {renderLogs.length}
+                </span>
+              )}
+              {showLogDrawer ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronUp className="w-3 h-3" />
+              )}
+            </button>
+          )}
 
           {/* Focus Mode Toggle */}
           <button
             type="button"
             onClick={toggleFocusMode}
-            title={focusMode ? "退出专注全屏 (F)" : "专注全屏：隐藏左右侧栏 (F)"}
+            title={focusMode ? `${t("stageFocusExit")} (F)` : `${t("stageFocusEnter")} (F)`}
             className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
               focusMode
                 ? "bg-sky-500/20 text-sky-200 border-sky-400/45 shadow-sm"
@@ -528,12 +590,12 @@ export const CenterStage: React.FC<CenterStageProps> = ({
             {focusMode ? (
               <>
                 <Minimize2 className="w-3.5 h-3.5 text-sky-300" />
-                <span className="hidden md:inline">退出全屏</span>
+                <span className="hidden md:inline">{t("stageFocusExit")}</span>
               </>
             ) : (
               <>
                 <Maximize2 className="w-3.5 h-3.5" />
-                <span className="hidden md:inline">专注全屏</span>
+                <span className="hidden md:inline">{t("stageFocusEnter")}</span>
               </>
             )}
           </button>
@@ -542,8 +604,8 @@ export const CenterStage: React.FC<CenterStageProps> = ({
 
       {/* Main Stage Body */}
       <div className="flex-1 min-h-0 flex flex-col p-3 gap-2.5 overflow-hidden relative">
-        {/* Structured Friendly Error Card */}
-        {renderError && (
+        {/* Structured Friendly Error Card (never shown as false red offline alarm in Playground mode) */}
+        {renderError && !isPlayground && (
           <div className="shrink-0">
             <ErrorBanner
               error={renderError}
@@ -560,7 +622,7 @@ export const CenterStage: React.FC<CenterStageProps> = ({
           <div className="shrink-0 px-3 py-2 rounded-xl bg-[#131C31] border border-sky-400/30 flex items-center gap-3 text-xs">
             <Loader2 className="w-3.5 h-3.5 text-sky-400 animate-spin shrink-0" />
             <span className="text-slate-200 truncate">
-              {renderStage || "正在调用 Manim CE 渲染..."}
+              {renderStage || t("stageRenderingTitle")}
             </span>
             <div className="flex-1 max-w-[180px] h-1.5 rounded-full bg-slate-800 overflow-hidden">
               <div
@@ -589,33 +651,35 @@ export const CenterStage: React.FC<CenterStageProps> = ({
                     <button
                       type="button"
                       onClick={() => setSplitLeftMode("canvas")}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                         splitLeftMode === "canvas"
                           ? "bg-[#182235] text-sky-300 border border-sky-400/30"
                           : "text-slate-400 hover:text-slate-200 border border-transparent"
                       }`}
                     >
                       <MousePointer2 className="w-3 h-3" />
-                      交互画布
+                      {t("stageViewCanvas")}
                     </button>
                     <button
                       type="button"
                       onClick={() => setSplitLeftMode("video")}
-                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium transition-colors whitespace-nowrap ${
                         splitLeftMode === "video"
                           ? "bg-[#182235] text-sky-300 border border-sky-400/30"
                           : "text-slate-400 hover:text-slate-200 border border-transparent"
                       }`}
                     >
                       <Film className="w-3 h-3" />
-                      视频预览
+                      {t("stageViewVideo")}
                       {videoUrl && (
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       )}
                     </button>
                   </div>
                   <span className="text-[10px] text-slate-400 hidden xl:inline truncate">
-                    所见即源码 · 拖拽实时同步 .py
+                    {lang === "en"
+                      ? "WYSIWYG · Live .py sync"
+                      : "所见即源码 · 拖拽实时同步 .py"}
                   </span>
                 </div>
 
@@ -639,13 +703,13 @@ export const CenterStage: React.FC<CenterStageProps> = ({
         </div>
 
         {/* Collapsible Live Render Logs Drawer */}
-        {showLogDrawer && (
+        {showLogDrawer && !isPlayground && (
           <div className="h-36 shrink-0 rounded-xl border border-slate-400/15 bg-[#080D1A] flex flex-col overflow-hidden">
             <div className="px-3 py-1.5 bg-[#131C31] border-b border-slate-400/10 flex items-center justify-between text-[11px] text-slate-300">
               <div className="flex items-center gap-2 min-w-0">
                 <Terminal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
                 <span className="font-medium shrink-0">
-                  Manim 实时渲染日志流 (SSE)
+                  {t("stageLogsTitle")}
                 </span>
                 {renderStage && (
                   <span className="text-slate-400 truncate">
@@ -658,14 +722,12 @@ export const CenterStage: React.FC<CenterStageProps> = ({
                 onClick={() => setShowLogDrawer(false)}
                 className="text-slate-400 hover:text-slate-200 shrink-0 ml-2"
               >
-                收起
+                {t("stageLogsCollapse")}
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-2.5 font-mono text-[11px] leading-relaxed text-slate-300 space-y-0.5">
               {renderLogs.length === 0 ? (
-                <div className="text-slate-500">
-                  暂无日志输出。点击「渲染预览」后将在此实时显示 Manim 渲染进度与输出。
-                </div>
+                <div className="text-slate-500">{t("stageNoLogs")}</div>
               ) : (
                 renderLogs.map((line, i) => (
                   <div

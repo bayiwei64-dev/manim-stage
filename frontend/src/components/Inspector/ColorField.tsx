@@ -1,5 +1,6 @@
 import React from "react";
 import { MANIM_COLOR_PALETTE } from "../../core";
+import { getLocalizedColorName, useI18n } from "../../i18n";
 
 interface ColorFieldProps {
   value: string;
@@ -7,6 +8,7 @@ interface ColorFieldProps {
 }
 
 export const ColorField: React.FC<ColorFieldProps> = ({ value, onChange }) => {
+  const { lang } = useI18n();
   const safeColor = /^#[0-9a-fA-F]{6}$/.test(value) ? value : "#38BDF8";
 
   return (
@@ -35,15 +37,16 @@ export const ColorField: React.FC<ColorFieldProps> = ({ value, onChange }) => {
       </div>
 
       {/* Manim Classic 3B1B Color Palette */}
-      <div className="grid grid-cols-6 gap-1.5 p-1.5 rounded-lg bg-[#0B1120]/80 border border-slate-400/10">
+      <div className="grid grid-cols-7 gap-1.5 p-1.5 rounded-lg bg-[#0B1120]/80 border border-slate-400/10">
         {MANIM_COLOR_PALETTE.map((swatch) => {
           const active = value.toUpperCase() === swatch.hex.toUpperCase();
+          const label = getLocalizedColorName(swatch, lang);
           return (
             <button
               key={swatch.hex}
               type="button"
               onClick={() => onChange(swatch.hex)}
-              title={`${swatch.label} (${swatch.hex})`}
+              title={`${label} (${swatch.hex})`}
               className={`h-6 rounded-md border transition-transform hover:scale-105 ${
                 active
                   ? "ring-2 ring-sky-400 ring-offset-1 ring-offset-[#0B1120] border-white"

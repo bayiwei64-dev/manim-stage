@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://manim-studio.dev/schema/scene.v1.schema.json",
-  "title": "Manim Studio SceneDocument v1.0",
-  "description": "Data-driven Intermediate Representation (IR) for Manim Studio v1.0 visual animations. Compiles deterministically to standalone Manim Community Edition Python scripts.",
+  "$id": "urn:manim-stage:scene:v1",
+  "title": "ManimStage SceneDocument v1.0",
+  "description": "Data-driven Intermediate Representation (IR) for ManimStage 2.1.0 visual animations. Compiles deterministically to standalone Manim Community Edition Python scripts.",
   "type": "object",
   "additionalProperties": false,
   "required": ["schemaVersion", "meta", "settings", "objects", "timeline"],
@@ -329,7 +329,9 @@
                 "radius": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
                 "fillOpacity": { "type": "number", "minimum": 0, "maximum": 1 },
                 "axesId": { "type": "string" },
-                "dataCoords": { "$ref": "#/$defs/Vec2" }
+                "dataCoords": { "$ref": "#/$defs/Vec2" },
+                "functionPlotId": { "type": "string" },
+                "trackerId": { "type": "string" }
               }
             }
           }
@@ -347,7 +349,12 @@
                 "end": { "$ref": "#/$defs/Vec2" },
                 "dashed": { "type": "boolean" },
                 "dashLength": { "type": "number", "exclusiveMinimum": 0, "maximum": 2 },
-                "strokeWidth": { "type": "number", "minimum": 0.5, "maximum": 20 }
+                "strokeWidth": { "type": "number", "minimum": 0.5, "maximum": 20 },
+                "mode": { "type": "string", "enum": ["points", "tangent"] },
+                "axesId": { "type": "string" },
+                "functionPlotId": { "type": "string" },
+                "trackerId": { "type": "string" },
+                "tangentLength": { "type": "number", "exclusiveMinimum": 0, "maximum": 16 }
               }
             }
           }
@@ -393,6 +400,42 @@
               }
             }
           }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "value_tracker" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["initialValue", "min", "max", "step"],
+              "properties": {
+                "initialValue": { "type": "number" },
+                "min": { "type": "number" },
+                "max": { "type": "number" },
+                "step": { "type": "number", "exclusiveMinimum": 0 }
+              }
+            }
+          }
+        },
+        {
+          "allOf": [{ "$ref": "#/$defs/SceneObjectBaseProperties" }],
+          "properties": {
+            "type": { "const": "area" },
+            "props": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["axesId", "functionPlotId", "xMin", "xMax", "opacity"],
+              "properties": {
+                "axesId": { "type": "string" },
+                "functionPlotId": { "type": "string" },
+                "xMin": { "type": "number" },
+                "xMax": { "type": "number" },
+                "trackerId": { "type": "string" },
+                "opacity": { "type": "number", "minimum": 0, "maximum": 1 }
+              }
+            }
+          }
         }
       ]
     },
@@ -417,7 +460,8 @@
             "fade_out",
             "grow_from_center",
             "scale",
-            "set_color"
+            "set_color",
+            "set_value"
           ]
         },
         "runTime": { "type": "number", "exclusiveMinimum": 0, "maximum": 30 },

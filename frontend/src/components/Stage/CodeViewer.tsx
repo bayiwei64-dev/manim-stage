@@ -12,6 +12,7 @@ import {
   RotateCcw,
   Unlock,
 } from "lucide-react";
+import { useI18n } from "../../i18n";
 
 interface LineRange {
   startLine: number;
@@ -98,6 +99,7 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
   onCopy,
   onDownload,
 }) => {
+  const { t } = useI18n();
   const hostRef = useRef<HTMLDivElement | null>(null);
   const viewRef = useRef<EditorView | null>(null);
   const onChangeRef = useRef(onChangeCode);
@@ -192,24 +194,24 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
         <div className="flex items-center gap-2 min-w-0 shrink-0">
           {unlocked ? (
             <span
-              title="自由编辑模式（可直接修改源码并点击渲染）"
+              title={t("codeUnlockedBadge")}
               className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35 whitespace-nowrap shrink-0"
             >
               <Unlock className="w-3 h-3 shrink-0" />
-              {compact ? "自由编辑" : "自由编辑模式（可直接修改并渲染）"}
+              {compact ? t("codeUnlockedCompact") : t("codeUnlockedBadge")}
             </span>
           ) : (
             <span
-              title="与可视化积木实时同步"
+              title={t("codeSyncBadge")}
               className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30 whitespace-nowrap shrink-0"
             >
               <Lock className="w-3 h-3 shrink-0" />
-              {compact ? "实时同步" : "与可视化积木实时同步"}
+              {compact ? t("codeSyncCompact") : t("codeSyncBadge")}
             </span>
           )}
           {!compact && (
             <span className="text-[11px] font-mono text-slate-500 hidden lg:inline whitespace-nowrap shrink-0">
-              {lineCount} 行 · Manim CE
+              {t("codeLinesUnit", { count: lineCount })}
             </span>
           )}
         </div>
@@ -222,10 +224,10 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
               className={`inline-flex items-center gap-1 rounded-lg font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 transition-colors whitespace-nowrap shrink-0 ${
                 compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
               }`}
-              title="放弃手工修改，重新由可视化积木生成代码"
+              title={t("codeRestoreBtn")}
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              {compact ? "恢复同步" : "恢复可视化同步"}
+              {compact ? t("codeRestoreCompact") : t("codeRestoreBtn")}
             </button>
           ) : (
             <button
@@ -234,10 +236,10 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
               className={`inline-flex items-center gap-1 rounded-lg font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap shrink-0 ${
                 compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
               }`}
-              title="解锁编辑器以手动微调 Python 代码"
+              title={t("codeUnlockBtn")}
             >
               <Unlock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              {compact ? "解锁" : "解锁自由编辑"}
+              {compact ? t("codeUnlockCompact") : t("codeUnlockBtn")}
             </button>
           )}
 
@@ -247,17 +249,17 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
             className={`inline-flex items-center gap-1 rounded-lg font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap shrink-0 ${
               compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
             }`}
-            title="复制 Manim Python 源码"
+            title={t("codeCopyBtn")}
           >
             {copied ? (
               <>
                 <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                已复制
+                {t("codeCopiedBtn")}
               </>
             ) : (
               <>
                 <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                复制
+                {t("codeCopyBtn")}
               </>
             )}
           </button>
@@ -268,10 +270,10 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
             className={`inline-flex items-center gap-1 rounded-lg font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap shrink-0 ${
               compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
             }`}
-            title="导出 Python 源码文件 (.py)"
+            title={t("codeDownloadPy")}
           >
             <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            {compact ? ".py" : "导出 .py"}
+            {compact ? ".py" : t("codeDownloadPy")}
           </button>
         </div>
       </div>

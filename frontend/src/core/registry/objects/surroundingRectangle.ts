@@ -9,13 +9,16 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
 > = {
   type: "surrounding_rectangle",
   displayName: "重点高亮框",
+  displayNameEn: "Highlight Box",
   description: "自动贴合目标对象实时位置的矩形强调框（延迟声明以精准跟随移动后的目标）",
+  descriptionEn: "SurroundingRectangle emitted lazily before first use to hug live target bounds",
   category: "annotation",
   icon: "Frame",
   requiresLatex: false,
   supportsPlacement: false,
   emitTiming: "lazy",
   defaultNamePrefix: "高亮框",
+  defaultNamePrefixEn: "Highlight",
   defaultVarPrefix: "highlight",
   defaultColor: "#FACC15",
   defaultEntranceAnimation: "create",
@@ -32,7 +35,9 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
       key: "targetId",
       type: "objectRef",
       label: "框选目标对象",
+      labelEn: "Target Object",
       description: "高亮框会在其首次出场前实时计算该对象的位置与尺寸",
+      descriptionEn: "Bounds are computed right before this box first animates",
       excludeSelf: true,
       required: true,
     },
@@ -40,6 +45,7 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
       key: "buff",
       type: "slider",
       label: "内边距 (buff)",
+      labelEn: "Padding (buff)",
       min: 0.05,
       max: 1,
       step: 0.05,
@@ -48,6 +54,7 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
       key: "cornerRadius",
       type: "slider",
       label: "圆角半径",
+      labelEn: "Corner Radius",
       min: 0,
       max: 0.8,
       step: 0.05,
@@ -56,6 +63,7 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
       key: "strokeWidth",
       type: "slider",
       label: "边框粗细",
+      labelEn: "Stroke Width",
       min: 1,
       max: 10,
       step: 0.5,
@@ -64,6 +72,7 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
       key: "fillOpacity",
       type: "slider",
       label: "底色透明度",
+      labelEn: "Fill Opacity",
       min: 0,
       max: 0.6,
       step: 0.02,
@@ -76,7 +85,7 @@ export const surroundingRectangleDescriptor: ObjectDescriptor<
       : undefined;
 
     if (!targetVar) {
-      return [`${ctx.varName} = VMobject()  # 需要先关联有效的框选目标对象`];
+      return [`${ctx.varName} = VMobject()  # Requires a valid target object`];
     }
 
     const effectiveFill =

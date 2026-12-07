@@ -1,4 +1,4 @@
-"""Tests for /api/media/{hash}.mp4 path traversal protection, Range 206, and downloads."""
+"""Tests for /api/media/{hash}.{ext} path traversal protection, Range 206, all 4 formats, and cache endpoints."""
 
 from __future__ import annotations
 
@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from app.config import ensure_work_dirs
 from app.main import create_app
 
+_WRITE_HEADERS = {"X-ManimStage-Client": "1"}
+
 
 def test_media_serves_mp4_with_range_206_and_immutable_cache(tmp_path: Path) -> None:
     dirs = ensure_work_dirs(tmp_path / "work_media")
@@ -18,14 +20,12 @@ def test_media_serves_mp4_with_range_206_and_immutable_cache(tmp_path: Path) -> 
 
     app = create_app(work_dirs=dirs)
     with TestClient(app) as client:
-        # Full fetch
         res = client.get(f"/api/media/{valid_hash}.mp4")
         assert res.status_code == 200
         assert res.headers["content-type"] == "video/mp4"
         assert "immutable" in res.headers["cache-control"]
         assert res.content == payload
 
-        # HTTP Range partial fetch (206)
         range_res = client.get(
             f"/api/media/{valid_hash}.mp4",
             headers={"Range": "bytes=0-15"},
@@ -34,7 +34,6 @@ def test_media_serves_mp4_with_range_206_and_immutable_cache(tmp_path: Path) -> 
         assert range_res.content == payload[:16]
         assert range_res.headers["content-range"].startswith("bytes 0-15/")
 
-        # Download attachment with Chinese filename
         dl_res = client.get(
             f"/api/media/{valid_hash}.mp4",
             params={"download": 1, "filename": "正弦函数导数"},
@@ -47,8 +46,7 @@ def test_media_serves_mp4_with_range_206_and_immutable_cache(tmp_path: Path) -> 
 
 def test_media_rejects_path_traversal_and_invalid_hashes(tmp_path: Path) -> None:
     dirs = ensure_work_dirs(tmp_path / "work_sec")
-    secret_file = tmp_path / "secret.mp4"
-    secret_file.write_bytes(b"SECRET")
+    (tmp_path / "secret.mp4").write_bytes(b"SECRET")
 
     app = create_app(work_dirs=dirs)
     with TestClient(app) as client:
@@ -56,64 +54,65 @@ def test_media_rejects_path_traversal_and_invalid_hashes(tmp_path: Path) -> None
             "short",
             "../secret",
             "..%2F..%2Fsecret",
-            "G" * 32,  # uppercase / non-hex
-            "a" * 65,  # too long
+            "G" * 32,
+            "a" * 65,
             "abc_def_1234567890",
         ):
             res = client.get(f"/api/media/{bad}.mp4")
             assert res.status_code in (400, 404), f"Unexpected status {res.status_code} for {bad}"
 
-        # Missing valid hash -> 404
-        missing = client.get(f"/api/media/{'f' * 32}.mp4")
-        assert missing.status_code == 404
-
-        # Disallowed file extension -> 400
-        bad_ext = client.get(f"/api/media/{'a' * 32}.exe")
-        assert bad_ext.status_code == 400
+        assert client.get(f"/api/media/{'f' * 32}.mp4").status_code == 404
+        assert client.get(f"/api/media/{'a' * 32}.exe").status_code == 400
 
 
-def test_media_gif_and_cache_stats_and_clear(tmp_path: Path) -> None:
-    dirs = ensure_work_dirs(tmp_path / "work_gif_cache")
-    mp4_hash = "b" * 32
-    gif_hash = "c" * 32
-    mp4_bytes = b"\x00\x00\x00\x18ftypmp42" + b"X" * 100
-    gif_bytes = b"GIF89a" + b"\x00" * 64
-    (dirs.cache_dir / f"{mp4_hash}.mp4").write_bytes(mp4_bytes)
-    (dirs.cache_dir / f"{gif_hash}.gif").write_bytes(gif_bytes)
-    # Temp file must be ignored by stats and clear
-    (dirs.cache_dir / ".tmp_inflight.mp4").write_bytes(b"TEMP")
+def test_media_all_four_formats_and_cache_stats_and_clear(tmp_path: Path) -> None:
+    dirs = ensure_work_dirs(tmp_path / "work_all_formats")
+    files_spec = [
+        ("a" * 32, "mp4", "video/mp4", b"\x00\x00\x00\x18ftypmp42" + b"X" * 100),
+        ("b" * 32, "gif", "image/gif", b"GIF89a" + b"\x00" * 64),
+        ("c" * 32, "webm", "video/webm", b"\x1a\x45\xdf\xa3" + b"W" * 80),
+        ("d" * 32, "png", "image/png", b"\x89PNG\r\n\x1a\n" + b"P" * 50),
+    ]
+    total_expected = 0
+    for h, ext, _, data in files_spec:
+        (dirs.cache_dir / f"{h}.{ext}").write_bytes(data)
+        total_expected += len(data)
+
+    (dirs.cache_dir / ".tmp_inflight.webm").write_bytes(b"TEMP")
 
     app = create_app(work_dirs=dirs)
     with TestClient(app) as client:
-        gif_res = client.get(f"/api/media/{gif_hash}.gif")
-        assert gif_res.status_code == 200
-        assert gif_res.headers["content-type"] == "image/gif"
-        assert gif_res.content == gif_bytes
+        for h, ext, mime, data in files_spec:
+            res = client.get(f"/api/media/{h}.{ext}")
+            assert res.status_code == 200
+            assert res.headers["content-type"] == mime
+            assert res.content == data
 
-        gif_dl = client.get(
-            f"/api/media/{gif_hash}.gif",
-            params={"download": 1, "filename": "欧拉公式动图"},
-        )
-        assert gif_dl.status_code == 200
-        cd = gif_dl.headers.get("content-disposition", "")
-        assert cd.startswith("attachment;")
-        assert ".gif" in cd
+            # Verify 5-char .webm and 4-char .png/.gif/.mp4 suffix handling (no hardcoded [:-4] bug!)
+            dl = client.get(
+                f"/api/media/{h}.{ext}",
+                params={"download": 1, "filename": f"clip_demo.{ext}"},
+            )
+            assert dl.status_code == 200
+            cd = dl.headers.get("content-disposition", "")
+            assert f'filename="clip_demo.{ext}"' in cd
 
         stats = client.get("/api/media/cache/stats")
         assert stats.status_code == 200
-        stats_json = stats.json()
-        assert stats_json["count"] == 2
-        assert stats_json["totalBytes"] == len(mp4_bytes) + len(gif_bytes)
-        assert stats_json["workDir"] == str(dirs.root)
+        assert stats.json() == {
+            "count": 4,
+            "totalBytes": total_expected,
+            "workDir": str(dirs.root),
+        }
 
-        cleared = client.delete("/api/media/cache")
+        cleared = client.delete("/api/media/cache", headers=_WRITE_HEADERS)
         assert cleared.status_code == 200
         assert cleared.json() == {
-            "deletedCount": 2,
-            "freedBytes": len(mp4_bytes) + len(gif_bytes),
+            "deletedCount": 4,
+            "freedBytes": total_expected,
         }
 
         after = client.get("/api/media/cache/stats").json()
         assert after["count"] == 0
         assert after["totalBytes"] == 0
-        assert (dirs.cache_dir / ".tmp_inflight.mp4").is_file()
+        assert (dirs.cache_dir / ".tmp_inflight.webm").is_file()

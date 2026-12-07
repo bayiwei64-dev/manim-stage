@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Manim Studio macOS / Linux one-click local development launcher.
+# ManimStage macOS / Linux one-click local development launcher.
 set -euo pipefail
 
 export PYTHONUTF8=1
@@ -8,7 +8,8 @@ export PYTHONIOENCODING=utf-8
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND_DIR="${ROOT_DIR}/backend"
 FRONTEND_DIR="${ROOT_DIR}/frontend"
-VENV_PYTHON="${BACKEND_DIR}/.venv/bin/python"
+VENV_DIR="${BACKEND_DIR}/.venv"
+VENV_PYTHON="${VENV_DIR}/bin/python"
 
 BACKEND_PORT="${BACKEND_PORT:-8765}"
 FRONTEND_PORT="${FRONTEND_PORT:-5173}"
@@ -28,11 +29,18 @@ for dir in \
 done
 
 if [[ ! -x "${VENV_PYTHON}" ]]; then
-  echo "[ERROR] Backend virtualenv not found at: ${VENV_PYTHON}" >&2
-  echo "Run the following first:" >&2
-  echo "  uv venv --python 3.12 backend/.venv" >&2
-  echo "  uv pip install --python backend/.venv/bin/python -e backend" >&2
-  exit 1
+  echo "[INFO] Backend virtualenv not found; bootstrapping backend/.venv ..."
+  if command -v uv >/dev/null 2>&1; then
+    uv venv --python 3.12 "${VENV_DIR}"
+    uv pip install --python "${VENV_PYTHON}" -e "${BACKEND_DIR}"
+  elif command -v python3 >/dev/null 2>&1; then
+    python3 -m venv "${VENV_DIR}"
+    "${VENV_PYTHON}" -m pip install --upgrade pip
+    "${VENV_PYTHON}" -m pip install -e "${BACKEND_DIR}"
+  else
+    echo "[ERROR] Neither uv nor python3 was found in PATH. Please install Python 3.11+." >&2
+    exit 1
+  fi
 fi
 
 if ! command -v npm >/dev/null 2>&1; then
@@ -50,7 +58,7 @@ FRONTEND_PID=""
 
 cleanup() {
   echo ""
-  echo "[STOP] Shutting down Manim Studio dev servers..."
+  echo "[STOP] Shutting down ManimStage dev servers..."
   if [[ -n "${FRONTEND_PID}" ]] && kill -0 "${FRONTEND_PID}" 2>/dev/null; then
     kill "${FRONTEND_PID}" 2>/dev/null || true
   fi
@@ -64,8 +72,8 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 echo "======================================================"
-echo "  Manim Studio Local Dev Server"
-echo "  Frontend : http://localhost:${FRONTEND_PORT}"
+echo "  ManimStage v2.1 Local Dev Server"
+echo "  Frontend : http://127.0.0.1:${FRONTEND_PORT}"
 echo "  Backend  : http://127.0.0.1:${BACKEND_PORT}"
 echo "  API Docs : http://127.0.0.1:${BACKEND_PORT}/docs"
 echo "  Press Ctrl+C to stop both services."

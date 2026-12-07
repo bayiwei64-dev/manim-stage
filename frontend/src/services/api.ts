@@ -1,7 +1,30 @@
 import type { AspectRatio, RenderQuality } from "../core";
+import { t, type Language } from "../i18n/messages";
 
-export type OutputFormat = "mp4" | "gif";
+export type OutputFormat = "mp4" | "gif" | "webm" | "png";
 export type ToolStatus = "ok" | "missing" | "warning" | "na";
+
+let currentApiLang: Language = "en";
+
+export function setApiLanguage(lang: Language): void {
+  currentApiLang = lang;
+}
+
+export function getApiLanguage(): Language {
+  return currentApiLang;
+}
+
+function buildApiHeaders(
+  lang: Language = currentApiLang,
+  extra?: Record<string, string>
+): Record<string, string> {
+  return {
+    Accept: "application/json",
+    "X-ManimStage-Client": "1",
+    "X-ManimStage-Lang": lang,
+    ...extra,
+  };
+}
 
 export interface ToolCheckResult {
   name: string;
@@ -28,6 +51,10 @@ export interface EnvReport {
   };
 }
 
+export type EnvFetchResult =
+  | { playground: false; report: EnvReport }
+  | { playground: true; reason: string };
+
 export type RenderErrorCategory =
   | "syntax"
   | "latex"
@@ -52,6 +79,7 @@ export interface RenderRequest {
   quality: RenderQuality;
   aspectRatio?: AspectRatio;
   outputFormat?: OutputFormat;
+  transparent?: boolean;
   requiresLatex?: boolean;
   disableCache?: boolean;
 }
@@ -65,6 +93,7 @@ export interface RenderResponse {
   contentHash: string;
   videoUrl: string | null;
   outputFormat?: OutputFormat;
+  transparent?: boolean;
   durationMs: number | null;
 }
 
@@ -87,6 +116,7 @@ export interface RenderDoneEvent {
   contentHash: string;
   videoUrl: string;
   outputFormat?: OutputFormat;
+  transparent?: boolean;
   durationMs: number;
 }
 
@@ -126,72 +156,136 @@ export interface RenderStreamHandlers {
   onConnectionError?: (error: RenderError) => void;
 }
 
-function makeOfflineError(actionLabel: string, raw: unknown): RenderError {
-  const detail = raw instanceof Error ? raw.message : String(raw ?? "无法连接本地后端服务");
+function makeOfflineError(lang: Language, raw: unknown): RenderError {
+  const detail =
+    raw instanceof Error
+      ? raw.message
+      : String(raw ?? (lang === "zh" ? "无法连接本地渲染服务" : "Unable to reach local backend"));
   return {
     category: "env",
     lineNumber: null,
-    title: `无法连接本地渲染后端（${actionLabel}失败）`,
+    title:
+      lang === "zh"
+        ? "无法连接本地渲染后端"
+        : "Cannot connect to local ManimStage backend",
     detail,
     suggestion:
-      "请确认本地 FastAPI 渲染服务已在 http://127.0.0.1:8765 启动（可运行根目录 scripts/dev.ps1 或 uvicorn app.main:app --port 8765）。",
+      lang === "zh"
+        ? "请确认本地 FastAPI 渲染服务已在 http://127.0.0.1:8765 启动（可运行 start.bat / scripts/dev.sh 或 manim-stage）。"
+        : "Start the local ManimStage backend at http://127.0.0.1:8765 (run `manim-stage`, `start.bat`, or `./scripts/dev.sh`).",
     rawLog: detail,
   };
 }
 
-export async function fetchEnvStatus(refresh = false): Promise<EnvReport> {
+function isValidEnvPayload(data: unknown): data is EnvReport {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    typeof (data as EnvReport).readyForBasic === "boolean" &&
+    typeof (data as EnvReport).tools === "object" &&
+    (data as EnvReport).tools !== null
+  );
+}
+
+/**
+ * Fetches backend environment report. If served statically without a backend
+ * (network error, HTTP error, or non-JSON HTML response like GitHub Pages),
+ * gracefully returns `{ playground: true }` instead of throwing.
+ */
+export async function fetchEnvStatus(
+  refresh = false,
+  lang: Language = currentApiLang
+): Promise<EnvFetchResult> {
   const url = refresh ? "/api/env?refresh=true" : "/api/env";
-  const res = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) {
-    throw new Error(`环境检测接口返回错误 (${res.status})`);
+  try {
+    const res = await fetch(url, {
+      method: "GET",
+      headers: buildApiHeaders(lang),
+    });
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!res.ok || !contentType.toLowerCase().includes("application/json")) {
+      return {
+        playground: true,
+        reason: `HTTP ${res.status} (${contentType || "non-json"})`,
+      };
+    }
+    const data: unknown = await res.json();
+    if (!isValidEnvPayload(data)) {
+      return { playground: true, reason: "Invalid environment payload" };
+    }
+    return { playground: false, report: data };
+  } catch (err) {
+    return {
+      playground: true,
+      reason: err instanceof Error ? err.message : String(err),
+    };
   }
-  return (await res.json()) as EnvReport;
 }
 
-export async function recheckEnvStatus(): Promise<EnvReport> {
-  const res = await fetch("/api/env/recheck", {
-    method: "POST",
-    headers: { Accept: "application/json" },
-  });
-  if (!res.ok) {
-    throw new Error(`环境复检接口返回错误 (${res.status})`);
+export async function recheckEnvStatus(
+  lang: Language = currentApiLang
+): Promise<EnvFetchResult> {
+  try {
+    const res = await fetch("/api/env/recheck", {
+      method: "POST",
+      headers: buildApiHeaders(lang),
+    });
+    const contentType = res.headers.get("content-type") ?? "";
+    if (!res.ok || !contentType.toLowerCase().includes("application/json")) {
+      return {
+        playground: true,
+        reason: `HTTP ${res.status} (${contentType || "non-json"})`,
+      };
+    }
+    const data: unknown = await res.json();
+    if (!isValidEnvPayload(data)) {
+      return { playground: true, reason: "Invalid environment payload" };
+    }
+    return { playground: false, report: data };
+  } catch (err) {
+    return {
+      playground: true,
+      reason: err instanceof Error ? err.message : String(err),
+    };
   }
-  return (await res.json()) as EnvReport;
 }
 
-export async function getCacheStats(): Promise<CacheStatsResponse> {
+export async function getCacheStats(
+  lang: Language = currentApiLang
+): Promise<CacheStatsResponse> {
   const res = await fetch("/api/media/cache/stats", {
     method: "GET",
-    headers: { Accept: "application/json" },
+    headers: buildApiHeaders(lang),
   });
   if (!res.ok) {
-    throw new Error(`缓存统计接口返回错误 (${res.status})`);
+    throw new Error(`Cache stats error (${res.status})`);
   }
   return (await res.json()) as CacheStatsResponse;
 }
 
-export async function clearRenderCache(): Promise<ClearCacheResponse> {
+export async function clearRenderCache(
+  lang: Language = currentApiLang
+): Promise<ClearCacheResponse> {
   const res = await fetch("/api/media/cache", {
     method: "DELETE",
-    headers: { Accept: "application/json" },
+    headers: buildApiHeaders(lang),
   });
   if (!res.ok) {
-    throw new Error(`清理缓存接口返回错误 (${res.status})`);
+    throw new Error(`Clear cache error (${res.status})`);
   }
   return (await res.json()) as ClearCacheResponse;
 }
 
-export async function submitRender(req: RenderRequest): Promise<SubmitRenderResult> {
+export async function submitRender(
+  req: RenderRequest,
+  lang: Language = currentApiLang
+): Promise<SubmitRenderResult> {
   try {
     const res = await fetch("/api/render", {
       method: "POST",
-      headers: {
+      headers: buildApiHeaders(lang, {
         "Content-Type": "application/json",
-        Accept: "application/json",
-      },
+      }),
       body: JSON.stringify(req),
     });
 
@@ -220,34 +314,49 @@ export async function submitRender(req: RenderRequest): Promise<SubmitRenderResu
       error: {
         category: res.status === 422 ? "syntax" : "unknown",
         lineNumber: null,
-        title: res.status === 422 ? "渲染预检未通过" : `渲染请求失败 (${res.status})`,
+        title:
+          res.status === 422
+            ? lang === "zh"
+              ? "渲染预检未通过"
+              : "Render preflight failed"
+            : lang === "zh"
+            ? `渲染请求失败 (${res.status})`
+            : `Render request failed (${res.status})`,
         detail,
         suggestion:
           res.status === 422
-            ? "请检查场景参数或 Python 源码是否存在语法错误或缺少必需依赖。"
-            : "请检查本地渲染服务日志，或点击顶部环境徽章查看依赖状态。",
+            ? lang === "zh"
+              ? "请检查场景参数、透明导出格式或 Python 源码是否存在语法错误。"
+              : "Check scene parameters, transparent output format, or Python syntax."
+            : lang === "zh"
+            ? "请检查本地渲染服务日志，或点击顶部环境徽章查看依赖状态。"
+            : "Check local backend logs or open Environment Doctor in the top bar.",
         rawLog: text,
       },
     };
   } catch (err) {
-    return { ok: false, error: makeOfflineError("提交渲染", err) };
+    return { ok: false, error: makeOfflineError(lang, err) };
   }
 }
 
-export async function cancelRender(jobId: string): Promise<void> {
+export async function cancelRender(
+  jobId: string,
+  lang: Language = currentApiLang
+): Promise<void> {
   try {
     await fetch(`/api/render/${encodeURIComponent(jobId)}`, {
       method: "DELETE",
-      headers: { Accept: "application/json" },
+      headers: buildApiHeaders(lang),
     });
   } catch {
-    // Best-effort cancellation; UI will still reset cleanly
+    // Best-effort cancellation
   }
 }
 
 export function subscribeRenderEvents(
   jobId: string,
-  handlers: RenderStreamHandlers
+  handlers: RenderStreamHandlers,
+  lang: Language = currentApiLang
 ): () => void {
   const es = new EventSource(`/api/render/${encodeURIComponent(jobId)}/events`);
   let finished = false;
@@ -298,9 +407,18 @@ export function subscribeRenderEvents(
       handlers.onConnectionError?.({
         category: "unknown",
         lineNumber: null,
-        title: "渲染事件流连接中断",
-        detail: "与本地渲染服务的 SSE 实时日志连接意外断开。",
-        suggestion: "请确认后端服务仍在运行，然后重新点击「渲染预览」。",
+        title:
+          lang === "zh"
+            ? "渲染事件流连接中断"
+            : "Render log stream disconnected",
+        detail:
+          lang === "zh"
+            ? "与本地渲染服务的 SSE 实时日志连接意外断开。"
+            : "The SSE render stream from the local backend closed unexpectedly.",
+        suggestion:
+          lang === "zh"
+            ? "请确认后端服务仍在运行，然后重新点击「渲染预览」。"
+            : "Make sure the local ManimStage backend is running and retry rendering.",
         rawLog: "EventSource connection closed unexpectedly.",
       });
     }
@@ -317,12 +435,32 @@ export function subscribeRenderEvents(
   };
 }
 
+export function detectExtensionFromUrl(mediaUrl: string, fallback: OutputFormat = "mp4"): OutputFormat {
+  const clean = mediaUrl.split("?")[0].toLowerCase();
+  if (clean.endsWith(".webm")) return "webm";
+  if (clean.endsWith(".gif")) return "gif";
+  if (clean.endsWith(".png")) return "png";
+  if (clean.endsWith(".mp4")) return "mp4";
+  return fallback;
+}
+
 export function buildDownloadMediaUrl(mediaUrl: string, filename: string): string {
-  const isGif = mediaUrl.toLowerCase().includes(".gif") || filename.toLowerCase().endsWith(".gif");
-  const ext = isGif ? ".gif" : ".mp4";
-  const safeName = filename.toLowerCase().endsWith(ext)
+  const urlExt = detectExtensionFromUrl(mediaUrl, "mp4");
+  const lowerFile = filename.toLowerCase();
+  const ext =
+    lowerFile.endsWith(".webm")
+      ? ".webm"
+      : lowerFile.endsWith(".gif")
+      ? ".gif"
+      : lowerFile.endsWith(".png")
+      ? ".png"
+      : lowerFile.endsWith(".mp4")
+      ? ".mp4"
+      : `.${urlExt}`;
+
+  const safeName = lowerFile.endsWith(ext)
     ? filename
-    : `${filename.replace(/\.(mp4|gif)$/i, "")}${ext}`;
+    : `${filename.replace(/\.(mp4|gif|webm|png)$/i, "")}${ext}`;
   const sep = mediaUrl.includes("?") ? "&" : "?";
   return `${mediaUrl}${sep}download=1&filename=${encodeURIComponent(safeName)}`;
 }
@@ -352,3 +490,5 @@ export function downloadTextFile(
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+export { t };

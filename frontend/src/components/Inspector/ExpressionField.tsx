@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { sanitizeMathExpression } from "../../core";
+import { useI18n } from "../../i18n";
 
 interface ExpressionFieldProps {
   value: string;
@@ -22,8 +23,10 @@ export const ExpressionField: React.FC<ExpressionFieldProps> = ({
   onChange,
   presets,
 }) => {
-  const check = useMemo(() => sanitizeMathExpression(value), [value]);
-  const chips = presets && presets.length > 0 ? presets : DEFAULT_PRESET_EXPRESSIONS;
+  const { lang, t } = useI18n();
+  const check = useMemo(() => sanitizeMathExpression(value, lang), [value, lang]);
+  const chips =
+    presets && presets.length > 0 ? presets : DEFAULT_PRESET_EXPRESSIONS;
 
   return (
     <div className="space-y-2">
@@ -36,7 +39,7 @@ export const ExpressionField: React.FC<ExpressionFieldProps> = ({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           spellCheck={false}
-          placeholder="例如 sin(x) 或 0.5*x**2 - 1"
+          placeholder={t("exprPlaceholder")}
           className={`w-full rounded-lg bg-[#0B1120] border pl-14 pr-3 py-1.5 text-xs font-mono text-slate-100 outline-none transition-colors ${
             check.ok
               ? "border-slate-400/20 focus:border-sky-400/60"
@@ -50,7 +53,7 @@ export const ExpressionField: React.FC<ExpressionFieldProps> = ({
         <div className="flex items-center gap-1.5 text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
           <span className="truncate font-mono">
-            安全表达式 → {check.pythonExpr}
+            {t("exprSafePrefix")} {check.pythonExpr}
           </span>
         </div>
       ) : (

@@ -1,3 +1,5 @@
+export type Language = "en" | "zh";
+
 export type ObjectType =
   | "math_tex"
   | "text"
@@ -10,7 +12,9 @@ export type ObjectType =
   | "dot"
   | "line"
   | "brace"
-  | "number_line";
+  | "number_line"
+  | "value_tracker"
+  | "area";
 
 export type AnimationType =
   | "write"
@@ -24,7 +28,8 @@ export type AnimationType =
   | "fade_out"
   | "grow_from_center"
   | "scale"
-  | "set_color";
+  | "set_color"
+  | "set_value";
 
 export type Direction2D = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
@@ -137,6 +142,8 @@ export interface DotProps {
   fillOpacity: number;
   axesId?: string;
   dataCoords?: [number, number];
+  functionPlotId?: string;
+  trackerId?: string;
 }
 
 export interface LineProps {
@@ -145,6 +152,11 @@ export interface LineProps {
   dashed: boolean;
   dashLength: number;
   strokeWidth: number;
+  mode?: "points" | "tangent";
+  axesId?: string;
+  functionPlotId?: string;
+  trackerId?: string;
+  tangentLength?: number;
 }
 
 export interface BraceProps {
@@ -164,6 +176,22 @@ export interface NumberLineProps {
   rotation: number;
 }
 
+export interface ValueTrackerProps {
+  initialValue: number;
+  min: number;
+  max: number;
+  step: number;
+}
+
+export interface AreaProps {
+  axesId: string;
+  functionPlotId: string;
+  xMin: number;
+  xMax: number;
+  trackerId?: string;
+  opacity: number;
+}
+
 export type MathTexObject = SceneObjectBase<"math_tex", MathTexProps>;
 export type TextObject = SceneObjectBase<"text", TextProps>;
 export type AxesObject = SceneObjectBase<"axes", AxesProps>;
@@ -179,6 +207,8 @@ export type DotObject = SceneObjectBase<"dot", DotProps>;
 export type LineObject = SceneObjectBase<"line", LineProps>;
 export type BraceObject = SceneObjectBase<"brace", BraceProps>;
 export type NumberLineObject = SceneObjectBase<"number_line", NumberLineProps>;
+export type ValueTrackerObject = SceneObjectBase<"value_tracker", ValueTrackerProps>;
+export type AreaObject = SceneObjectBase<"area", AreaProps>;
 
 export type SceneObject =
   | MathTexObject
@@ -192,7 +222,9 @@ export type SceneObject =
   | DotObject
   | LineObject
   | BraceObject
-  | NumberLineObject;
+  | NumberLineObject
+  | ValueTrackerObject
+  | AreaObject;
 
 export interface SceneObjectPropsMap {
   math_tex: MathTexProps;
@@ -207,6 +239,8 @@ export interface SceneObjectPropsMap {
   line: LineProps;
   brace: BraceProps;
   number_line: NumberLineProps;
+  value_tracker: ValueTrackerProps;
+  area: AreaProps;
 }
 
 export interface TimelineAction {
@@ -266,6 +300,7 @@ export interface Diagnostic {
   severity: "error" | "warning";
   code: string;
   message: string;
+  messageEn?: string;
   nodeId?: string;
   stepId?: string;
   actionId?: string;
@@ -274,6 +309,8 @@ export interface Diagnostic {
 export interface CompileOptions {
   latexAvailable?: boolean;
   includeComments?: boolean;
+  previewStepId?: string;
+  omitBackgroundColor?: boolean;
 }
 
 export interface CompileResult {
@@ -307,6 +344,8 @@ export interface TimelineSchedule {
 export interface ColorSwatch {
   name: string;
   label: string;
+  labelEn: string;
+  nameEn?: string;
   hex: string;
   manimName?: string;
 }
@@ -314,9 +353,12 @@ export interface ColorSwatch {
 export interface LatexSnippet {
   id: string;
   label: string;
+  labelEn: string;
   category: string;
+  categoryEn: string;
   snippet: string;
   description?: string;
+  descriptionEn?: string;
 }
 
 export type SanitizeExpressionResult =
@@ -329,6 +371,7 @@ export type SanitizeExpressionResult =
   | {
       ok: false;
       error: string;
+      errorEn?: string;
       position?: number;
     };
 
@@ -339,4 +382,4 @@ export interface ParseSceneIssue {
 
 export type ParseSceneResult =
   | { ok: true; data: SceneDocument }
-  | { ok: false; error: string; issues: ParseSceneIssue[] };
+  | { ok: false; error: string; errorEn?: string; issues: ParseSceneIssue[] };

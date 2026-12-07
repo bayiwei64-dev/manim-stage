@@ -1,4 +1,4 @@
-"""End-to-end FastAPI router tests (health, CORS, env, preflight 422, render, SSE, cancel)."""
+"""End-to-end FastAPI router tests (health, docs redirect, CORS, env, preflight 422, render, SSE)."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ from app.main import create_app
 from app.services.render_manager import RenderManager
 from tests.test_render_manager import _StubEnvDoctor, _make_fake_manim_popen
 
+_WRITE_HEADERS = {"X-ManimStage-Client": "1"}
 
-def test_health_and_cors(tmp_path: Path) -> None:
+
+def test_health_docs_and_cors(tmp_path: Path) -> None:
     dirs = ensure_work_dirs(tmp_path / "work_api")
     doctor = _StubEnvDoctor(dirs)
     app = create_app(work_dirs=dirs, env_doctor=doctor)
@@ -20,9 +22,8 @@ def test_health_and_cors(tmp_path: Path) -> None:
     with TestClient(app) as client:
         res = client.get("/api/health")
         assert res.status_code == 200
-        assert res.json() == {"ok": True, "version": "1.0.0"}
+        assert res.json() == {"ok": True, "version": "2.1.0", "name": "ManimStage"}
 
-        # /docs redirects cleanly to /api/docs
         docs_redirect = client.get("/docs", follow_redirects=False)
         assert docs_redirect.status_code in (302, 307)
         assert docs_redirect.headers.get("location") == "/api/docs"
@@ -30,15 +31,17 @@ def test_health_and_cors(tmp_path: Path) -> None:
         assert docs_page.status_code == 200
         assert "Swagger UI" in docs_page.text
 
-        # Allowed localhost origin
-        cors_ok = client.options(
-            "/api/health",
-            headers={
-                "Origin": "http://localhost:5173",
-                "Access-Control-Request-Method": "GET",
-            },
-        )
-        assert cors_ok.headers.get("access-control-allow-origin") == "http://localhost:5173"
+        # Allowed localhost origins (:5173 and :8765)
+        for origin in ("http://localhost:5173", "http://127.0.0.1:8765"):
+            cors_ok = client.options(
+                "/api/render",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "X-ManimStage-Client, X-ManimStage-Lang, Content-Type",
+                },
+            )
+            assert cors_ok.headers.get("access-control-allow-origin") == origin
 
         # Disallowed external origin
         cors_bad = client.options(
@@ -63,13 +66,14 @@ def test_env_and_render_api_flow(tmp_path: Path) -> None:
         assert env_res.status_code == 200
         assert env_res.json()["readyForBasic"] is True
 
-        recheck_res = client.post("/api/env/recheck")
+        recheck_res = client.post("/api/env/recheck", headers=_WRITE_HEADERS)
         assert recheck_res.status_code == 200
         assert recheck_res.json()["tools"]["manim"]["status"] == "ok"
 
         # Preflight failure returns structured 422
         bad_syntax = client.post(
             "/api/render",
+            headers=_WRITE_HEADERS,
             json={
                 "code": "class Demo(Scene):\n    def construct(self):\n        x = (\n",
                 "sceneClassName": "Demo",
@@ -90,6 +94,7 @@ def test_env_and_render_api_flow(tmp_path: Path) -> None:
         )
         submit = client.post(
             "/api/render",
+            headers=_WRITE_HEADERS,
             json={
                 "code": valid_code,
                 "sceneClassName": "ApiDemo",
@@ -118,6 +123,5 @@ def test_env_and_render_api_flow(tmp_path: Path) -> None:
         assert video.status_code == 200
         assert video.headers["content-type"] == "video/mp4"
 
-        # Unknown job -> 404
         assert client.get("/api/render/doesnotexist").status_code == 404
-        assert client.delete("/api/render/doesnotexist").status_code == 404
+        assert client.delete("/api/render/doesnotexist", headers=_WRITE_HEADERS).status_code == 404

@@ -1,4 +1,4 @@
-"""Configuration, pure-ASCII render workdir resolution, quality presets, and PATH helpers."""
+"""Configuration, pure-ASCII render workdir resolution, quality/aspect presets, and PATH helpers."""
 
 from __future__ import annotations
 
@@ -9,21 +9,33 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
-APP_VERSION = "1.0.0"
+APP_NAME = "ManimStage"
+APP_VERSION = "2.1.0"
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8765
 
-ALLOWED_ORIGINS: list[str] = [
-    "http://localhost:5173",
+DEFAULT_ALLOWED_ORIGINS: list[str] = [
+    "http://127.0.0.1:8765",
+    "http://localhost:8765",
+    "http://[::1]:8765",
     "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://[::1]:5173",
 ]
+
+# Backwards-compatible alias
+ALLOWED_ORIGINS: list[str] = list(DEFAULT_ALLOWED_ORIGINS)
+
+ALLOWED_HOSTS: frozenset[str] = frozenset(
+    {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
+)
 
 CACHE_MAX_FILES = 60
 CACHE_MAX_BYTES = 500 * 1024 * 1024  # 500 MiB
 
 QualityName = Literal["draft", "preview", "hd720", "hd1080"]
 AspectRatio = Literal["16:9", "9:16", "1:1"]
-OutputFormat = Literal["mp4", "gif"]
+OutputFormat = Literal["mp4", "gif", "webm", "png"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +54,7 @@ class RenderProfile:
     quality: QualityName
     aspect_ratio: AspectRatio
     output_format: OutputFormat
+    transparent: bool
     width: int
     height: int
     resolution: str
@@ -128,22 +141,44 @@ GIF_FPS_CAPS: dict[QualityName, int] = {
 }
 
 
+def get_allowed_origins() -> list[str]:
+    """Return strict localhost CORS/Origin allowlist plus optional MANIM_STAGE_ALLOWED_ORIGINS."""
+    origins: list[str] = list(DEFAULT_ALLOWED_ORIGINS)
+    extra_raw = os.environ.get("MANIM_STAGE_ALLOWED_ORIGINS", "").strip()
+    if extra_raw:
+        for item in extra_raw.split(","):
+            cleaned = item.strip().rstrip("/")
+            if cleaned and cleaned not in origins:
+                origins.append(cleaned)
+    return origins
+
+
 def resolve_render_profile(
     quality: QualityName,
     aspect_ratio: AspectRatio = "16:9",
     output_format: OutputFormat = "mp4",
+    transparent: bool = False,
 ) -> RenderProfile:
-    """Resolve pixel resolution, fps, logical frame size, and timeout for a render request."""
+    """Resolve pixel resolution, fps, logical frame size, queue lane, and timeout."""
     base_preset = QUALITY_PRESETS[quality]
     width, height, preset_fps = RESOLUTION_MATRIX[aspect_ratio][quality]
     frame_width, frame_height = ASPECT_RATIO_FRAMES[aspect_ratio]
     fps = min(preset_fps, GIF_FPS_CAPS[quality]) if output_format == "gif" else preset_fps
-    # GIF exports run in the export queue so rapid preview edits never cancel an active GIF export
-    is_preview = base_preset.is_preview and output_format == "mp4"
+
+    # Still PNG (-s) and draft/preview MP4 use the preemptible single-flight preview lane;
+    # HD MP4, GIF, and WebM exports run on the non-preempted export lane.
+    if output_format == "png":
+        is_preview = True
+    elif output_format == "mp4":
+        is_preview = base_preset.is_preview
+    else:
+        is_preview = False
+
     return RenderProfile(
         quality=quality,
         aspect_ratio=aspect_ratio,
         output_format=output_format,
+        transparent=transparent,
         width=width,
         height=height,
         resolution=f"{width},{height}",
@@ -173,32 +208,34 @@ def resolve_work_dir() -> Path:
     """Resolve an isolated pure-ASCII render workdir outside the project workspace.
 
     Priority order:
-    1. ``MANIM_STUDIO_WORKDIR`` environment variable (if set and non-empty).
-    2. ``%LOCALAPPDATA%\\manim-studio\\work`` on Windows (or ``~/.cache/manim-studio/work`` on Unix),
+    1. ``MANIM_STAGE_WORKDIR`` environment variable (if set and non-empty).
+    2. Legacy ``MANIM_STUDIO_WORKDIR`` environment variable (if set and non-empty).
+    3. ``%LOCALAPPDATA%\\manim-stage\\work`` on Windows (or ``~/.cache/manim-stage/work`` on Unix),
        only if purely ASCII.
-    3. ``%TEMP%\\manim-studio-work`` (``tempfile.gettempdir()``), only if purely ASCII.
-    4. Fallback: ``C:\\manim_studio_work`` on Windows, ``/tmp/manim-studio-work`` on Unix.
+    4. ``%TEMP%\\manim-stage-work`` (``tempfile.gettempdir()``), only if purely ASCII.
+    5. Fallback: ``C:\\manim_stage_work`` on Windows, ``/tmp/manim-stage-work`` on Unix.
     """
-    env_override = os.environ.get("MANIM_STUDIO_WORKDIR", "").strip()
-    if env_override:
-        return Path(env_override).expanduser().resolve()
+    for env_key in ("MANIM_STAGE_WORKDIR", "MANIM_STUDIO_WORKDIR"):
+        env_override = os.environ.get(env_key, "").strip()
+        if env_override:
+            return Path(env_override).expanduser().resolve()
 
     candidates: list[Path] = []
 
     if os.name == "nt":
         local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
         if local_app_data:
-            candidates.append(Path(local_app_data) / "manim-studio" / "work")
+            candidates.append(Path(local_app_data) / "manim-stage" / "work")
     else:
         xdg_cache = os.environ.get("XDG_CACHE_HOME", "").strip()
         if xdg_cache:
-            candidates.append(Path(xdg_cache) / "manim-studio" / "work")
+            candidates.append(Path(xdg_cache) / "manim-stage" / "work")
         else:
-            candidates.append(Path.home() / ".cache" / "manim-studio" / "work")
+            candidates.append(Path.home() / ".cache" / "manim-stage" / "work")
 
     temp_dir = tempfile.gettempdir()
     if temp_dir:
-        candidates.append(Path(temp_dir) / "manim-studio-work")
+        candidates.append(Path(temp_dir) / "manim-stage-work")
 
     for candidate in candidates:
         resolved = candidate.resolve()
@@ -206,8 +243,34 @@ def resolve_work_dir() -> Path:
             return resolved
 
     if os.name == "nt":
-        return Path("C:/manim_studio_work")
-    return Path("/tmp/manim-studio-work")
+        return Path("C:/manim_stage_work")
+    return Path("/tmp/manim-stage-work")
+
+
+def resolve_static_dir(explicit: Path | None = None) -> Path | None:
+    """Resolve built SPA directory containing index.html in strict priority order.
+
+    1. Explicit ``static_dir`` argument
+    2. ``MANIM_STAGE_STATIC_DIR`` environment variable
+    3. Packaged ``backend/app/static``
+    4. Sibling ``<repo_root>/frontend/dist``
+    """
+    candidates: list[Path] = []
+    if explicit is not None:
+        candidates.append(Path(explicit).expanduser().resolve())
+
+    env_static = os.environ.get("MANIM_STAGE_STATIC_DIR", "").strip()
+    if env_static:
+        candidates.append(Path(env_static).expanduser().resolve())
+
+    app_dir = Path(__file__).resolve().parent
+    candidates.append(app_dir / "static")
+    candidates.append(app_dir.parents[1] / "frontend" / "dist")
+
+    for candidate in candidates:
+        if (candidate / "index.html").is_file():
+            return candidate
+    return None
 
 
 def ensure_work_dirs(root: Path | None = None) -> WorkDirs:
@@ -230,7 +293,7 @@ def ensure_work_dirs(root: Path | None = None) -> WorkDirs:
 
 
 def _read_windows_registry_path() -> list[str]:
-    """Read User & Machine PATH from Windows registry so newly winget-installed tools work immediately."""
+    """Read User & Machine PATH from Windows registry so newly installed tools work immediately."""
     if sys.platform != "win32":
         return []
 
@@ -284,7 +347,6 @@ def _discover_windows_tool_dirs() -> list[str]:
             ]
         )
 
-        # Scan WinGet packages for ffmpeg and MiKTeX installs
         winget_packages = lad / "Microsoft" / "WinGet" / "Packages"
         if winget_packages.is_dir():
             try:
@@ -328,7 +390,6 @@ def _discover_windows_tool_dirs() -> list[str]:
 
     static_candidates.append(Path(r"C:\ProgramData\chocolatey\bin"))
 
-    # TeX Live installations (e.g. C:\texlive\2024\bin\windows)
     texlive_root = Path(r"C:\texlive")
     if texlive_root.is_dir():
         try:
@@ -390,7 +451,6 @@ def build_augmented_path(base_path: str | None = None) -> str:
         priority_dirs.extend(_discover_unix_tool_dirs())
         extra_dirs = []
 
-    # Keep WindowsApps store-alias directory at the very end so real tools win
     normal_entries: list[str] = []
     deferred_entries: list[str] = []
     seen: set[str] = set()
@@ -426,7 +486,7 @@ def build_subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
     env["PYTHONUTF8"] = "1"
     env["NO_COLOR"] = "1"
     env["RICH_NO_COLOR"] = "1"
-    env["COLUMNS"] = "240"
+    env["COLUMNS"] = "1000"
     env["TERM"] = "dumb"
     if extra:
         env.update(extra)

@@ -1,89 +1,73 @@
-# 参与贡献指南 (Contributing to Manim Studio)
+# Contributing to ManimStage / 参与贡献指南
 
-感谢你对 **Manim Studio** 的关注与支持！无论你是想新增一个 Manim 积木、贡献一套数学教学模板、改进前端交互，还是优化后端渲染调度，我们都非常欢迎。
+Thank you for your interest in **ManimStage** (`2.1.0`)! Contributions of new Manim Registry nodes, teaching templates, UX improvements, translations, and backend enhancements are all warmly welcome.
 
 ---
 
-## 1. 开发环境准备
+## 1. Development Environment / 开发环境准备
 
-请先确保本机已安装：
+Make sure you have:
 
+- **Python 3.11+** (`requires-python >= 3.11`) with `venv`/`pip` (or `uv`)
 - **Node.js 18+** & `npm`
-- **Python 3.11 ~ 3.12**（`requires-python >= 3.11`）& `pip` / `uv`
-- **FFmpeg**（用于本地 Manim 渲染集成测试）
-- **LaTeX**（可选，用于测试 `MathTex` 公式模板）
-
-克隆仓库并安装依赖：
+- **FFmpeg** (required for local Manim MP4 / WebM / GIF rendering tests)
+- **LaTeX** (optional — needed for `MathTex` and tick-number rendering)
 
 ```bash
-# 后端依赖
+# Backend setup
 cd backend
 python -m venv .venv
 # Windows: .\.venv\Scripts\Activate.ps1  |  macOS/Linux: source .venv/bin/activate
 pip install -e ".[dev]"
 
-# 前端依赖
+# Frontend setup
 cd ../frontend
 npm install
 ```
 
 ---
 
-## 2. 架构边界与代码规范
+## 2. Architecture Boundaries / 架构边界与规范
 
-Manim Studio 遵循严格的**关注点分离**原则：
-
-1. **纯 TypeScript 核心引擎（`frontend/src/core/`）**：
-   - 严禁在 `core/` 中引入 React、DOM 或浏览器专属 API，确保 IR、Registry、Validator、Sanitizer 与 Compiler 可以在纯 Node/Vitest 环境中独立测试与复用。
-   - 生成的 `.py` 必须保持干净可读（PEP8 规范，**禁止**向 `.py` 源码注入 `# @node:` 等机器注释；源码映射一律通过 `CompileResult.sourceMap` 带外传递）。
-   - 所有数学表达式必须通过 `sanitizeMathExpression` 递归下降解析器校验，严禁直接拼接不受信任的用户输入到 Python `lambda` 中。
-2. **Registry 扩展模式**：
-   - 新增 Manim 对象或动画，请遵循 [5 分钟新增一个 Manim 积木](docs/contributing-a-node.md) 教程，不要在 UI 组件或编译器里写 `if (obj.type === ...)` 硬编码分支。
-3. **跨平台与 Windows 兼容**：
-   - 后端渲染目录必须严格保持纯 ASCII 路径，禁止在含非 ASCII（如中文）字符的仓库目录下直接执行 `pdflatex` / `dvisvgm`。
-   - 所有子进程必须使用 `UTF-8` 环境变量，并确保取消任务时清理完整进程树。
+1. **Pure TypeScript Core Engine (`frontend/src/core/`)**:
+   - Keep `core/` 100% free of React, DOM, and browser APIs so IR, Registry, Validator, Sanitizer, and Compiler run cleanly in Node/Vitest.
+   - Generated `.py` must remain clean PEP8 Manim CE code (**never** inject `# @node:` marker comments into Python output — use out-of-band `CompileResult.sourceMap`).
+   - All user math expressions must flow through `sanitizeMathExpression` (recursive-descent AST validator, zero `eval`).
+   - Every new Registry descriptor, inspector field, and diagnostic must provide both Chinese and English labels (`displayNameEn`, `labelEn`, `messageEn`, etc.).
+2. **Registry Pattern Extensibility**:
+   - Follow [docs/contributing-a-node.md](docs/contributing-a-node.md) to add new Manim objects or animations via descriptors rather than hardcoding `if (obj.type === ...)` branches in UI or compiler code.
+3. **Local Security & Cross-Platform Safety**:
+   - Keep backend rendering strictly inside a pure-ASCII isolated directory (`MANIM_STAGE_WORKDIR`) so non-ASCII repository paths never break `pdflatex` / `dvisvgm`.
+   - Preserve Host allowlist and `X-ManimStage-Client` write-API CSRF protections on `127.0.0.1:8765`.
+   - Avoid Windows/macOS-only font assumptions; ensure English (`lang === "en"`) templates stay pure ASCII.
 
 ---
 
-## 3. 提交前自检清单
-
-在发起 Pull Request 之前，请确保以下命令全部通过：
+## 3. Pre-PR Verification Checklist / 提交前自检
 
 ```bash
-# 1. 前端核心测试与 TypeScript / Vite 构建
+# 1. Frontend unit tests, standard build, and Online Playground build
 cd frontend
 npm test
 npm run build
+VITE_PLAYGROUND_MODE=true npm run build
 
-# 2. 后端单元与集成测试
+# 2. Backend unit & live Manim integration tests
 cd ../backend
 pytest tests -v
 ```
 
-如果修改了 Scene IR 结构，请同步更新：
+If you modify Scene IR v1.0 fields, update all four in lockstep:
 - `frontend/src/core/ir/types.ts`
 - `frontend/src/core/ir/schema.ts`
 - `schema/scene.v1.schema.json`
-- `examples/templates/*.json`（如有影响）
+- `examples/templates/*.json` (and `frontend/src/templates/localize.ts` for any template edits)
 
 ---
 
-## 4. Commit 规范建议
+## 4. Contributing a Teaching Template / 贡献教学模板
 
-推荐使用 [Conventional Commits](https://www.conventionalcommits.org/) 风格：
-
-- `feat(core): add NumberPlane object descriptor`
-- `feat(templates): add linear transformation teaching template`
-- `fix(backend): handle MiKTeX missing package log parsing`
-- `docs: update contributing-a-node tutorial`
-- `test(core): add lifecycle edge cases for TransformMatchingTex`
-
----
-
-## 5. 贡献教学模板
-
-如果你用 Manim Studio 制作了精彩的数学/物理/计算机动画：
-1. 在工作台点击「保存工程 .json」导出 Scene JSON 文件；
-2. 放到 `examples/templates/<your-template-id>.json`，并在 `frontend/src/templates/` 中注册；
-3. 运行 `npm test`（`templates.test.ts` 会自动验证所有模板符合 Schema 且编译零错误、零警告）；
-4. 提交 PR 并附上渲染后的演示截图或短视频链接！
+1. Export your scene from ManimStage as a `.manim-stage.json` file;
+2. Save it to `examples/templates/<your-template-id>.json`, register it in `frontend/src/templates/`, and add its pure-ASCII English overlay in `frontend/src/templates/localize.ts`;
+3. Run `cd frontend && npm test` (`templates.test.ts` automatically validates Zod schema, zero-error/zero-warning compilation, JSON sync, and pure-ASCII English output);
+4. Open a PR with a brief description or demo GIF!

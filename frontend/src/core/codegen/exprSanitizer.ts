@@ -1,4 +1,4 @@
-import type { SanitizeExpressionResult } from "../ir/types";
+import type { Language, SanitizeExpressionResult } from "../ir/types";
 
 const MAX_EXPR_LENGTH = 500;
 const MAX_AST_DEPTH = 64;
@@ -49,11 +49,13 @@ interface Token {
 }
 
 class ParseError extends Error {
+  readonly messageEn: string;
   readonly position: number;
 
-  constructor(message: string, position: number) {
-    super(message);
+  constructor(messageZh: string, messageEn: string, position: number) {
+    super(messageZh);
     this.name = "ParseError";
+    this.messageEn = messageEn;
     this.position = position;
   }
 }
@@ -101,7 +103,6 @@ function tokenize(input: string): Token[] {
         i += 1;
       }
 
-      // Optional scientific notation: e.g., 1e-3, 2.5E+2
       if (i < n && (input[i] === "e" || input[i] === "E")) {
         const expStart = i;
         let j = i + 1;
@@ -114,19 +115,25 @@ function tokenize(input: string): Token[] {
             i += 1;
           }
         } else {
-          // Leave 'e' to be parsed as identifier (e.g., 2e -> 2 * np.e)
           i = expStart;
         }
       }
 
-      // Reject a trailing dot attached to a number like "1." followed by an identifier (attribute access)
       if (i < n && input[i] === ".") {
-        throw new ParseError("数值格式错误或包含禁止的点号访问", i);
+        throw new ParseError(
+          "数值格式错误或包含禁止的点号访问",
+          "Invalid number format or disallowed attribute dot",
+          i,
+        );
       }
 
       const rawNum = input.slice(start, i);
       if (rawNum === "." || Number.isNaN(Number(rawNum))) {
-        throw new ParseError(`无效的数值：${rawNum}`, start);
+        throw new ParseError(
+          `无效的数值：${rawNum}`,
+          `Invalid numeric literal: ${rawNum}`,
+          start,
+        );
       }
 
       tokens.push({ type: "NUMBER", value: rawNum, pos: start });
@@ -140,14 +147,22 @@ function tokenize(input: string): Token[] {
       }
       const ident = input.slice(start, i);
       if (ident.includes("__")) {
-        throw new ParseError(`禁止使用双下划线标识符：${ident}`, start);
+        throw new ParseError(
+          `禁止使用双下划线标识符：${ident}`,
+          `Dunder identifiers are disallowed: ${ident}`,
+          start,
+        );
       }
       tokens.push({ type: "IDENT", value: ident, pos: start });
       continue;
     }
 
     if (ch === ".") {
-      throw new ParseError("禁止属性访问（不允许使用 '.'）", i);
+      throw new ParseError(
+        "禁止属性访问（不允许使用 '.'）",
+        "Attribute access ('.') is not allowed",
+        i,
+      );
     }
 
     if (ch === "+") {
@@ -204,14 +219,26 @@ function tokenize(input: string): Token[] {
     }
 
     if (ch === "[" || ch === "]") {
-      throw new ParseError("禁止索引或列表语法（不允许使用方括号）", i);
+      throw new ParseError(
+        "禁止索引或列表语法（不允许使用方括号）",
+        "Indexing and list brackets ('[' / ']') are not allowed",
+        i,
+      );
     }
 
     if (ch === '"' || ch === "'") {
-      throw new ParseError("数学表达式中不允许包含字符串字面量", i);
+      throw new ParseError(
+        "数学表达式中不允许包含字符串字面量",
+        "String literals are not allowed in math expressions",
+        i,
+      );
     }
 
-    throw new ParseError(`不支持的字符："${ch}"`, i);
+    throw new ParseError(
+      `不支持的字符："${ch}"`,
+      `Unsupported character: "${ch}"`,
+      i,
+    );
   }
 
   tokens.push({ type: "EOF", value: "", pos: n });
@@ -245,7 +272,11 @@ class ExprParser {
   private enterDepth(pos: number): void {
     this.depth += 1;
     if (this.depth > MAX_AST_DEPTH) {
-      throw new ParseError("表达式嵌套层级过深", pos);
+      throw new ParseError(
+        "表达式嵌套层级过深",
+        "Expression nesting depth exceeds maximum limit",
+        pos,
+      );
     }
   }
 
@@ -257,7 +288,11 @@ class ExprParser {
     const expr = this.parseAdd();
     const next = this.peek();
     if (next.type !== "EOF") {
-      throw new ParseError(`意外的符号："${next.value}"`, next.pos);
+      throw new ParseError(
+        `意外的符号："${next.value}"`,
+        `Unexpected token: "${next.value}"`,
+        next.pos,
+      );
     }
     return expr;
   }
@@ -308,14 +343,6 @@ class ExprParser {
     return this.parseImplicitMul();
   }
 
-  /**
-   * Supports safe implicit multiplication such as:
-   * - `2x` -> `2 * x`
-   * - `2sin(x)` -> `2 * np.sin(x)`
-   * - `2(x + 1)` -> `2 * (x + 1)`
-   * - `(x + 1)(x - 1)` -> `(x + 1) * (x - 1)`
-   * - `(x + 1)x` -> `(x + 1) * x`
-   */
   private parseImplicitMul(): ExprNode {
     let left = this.parsePower();
 
@@ -371,17 +398,19 @@ class ExprParser {
       this.consume();
       const name = tok.value;
 
-      // Function call
       if (this.peek().type === "LPAREN") {
         if (name === "x" || Object.prototype.hasOwnProperty.call(ALLOWED_CONSTANTS, name)) {
           throw new ParseError(
             `"${name}" 不是函数；如需相乘请使用 "*"（例如 ${name} * (...)）`,
+            `"${name}" is not callable; use explicit "*" for multiplication (e.g., ${name} * (...))`,
             tok.pos,
           );
         }
         if (!ALLOWED_MATH_FUNCTIONS.has(name)) {
+          const fnList = Array.from(ALLOWED_MATH_FUNCTIONS).join(", ");
           throw new ParseError(
-            `不支持的函数："${name}"。允许的函数：${Array.from(ALLOWED_MATH_FUNCTIONS).join(", ")}`,
+            `不支持的函数："${name}"。允许的函数：${fnList}`,
+            `Unsupported function "${name}". Allowed functions: ${fnList}`,
             tok.pos,
           );
         }
@@ -397,13 +426,21 @@ class ExprParser {
           }
         }
         if (this.peek().type !== "RPAREN") {
-          throw new ParseError(`函数 ${name}(...) 缺少右括号 ")"`, this.peek().pos);
+          throw new ParseError(
+            `函数 ${name}(...) 缺少右括号 ")"`,
+            `Missing closing parenthesis ")" for ${name}(...)`,
+            this.peek().pos,
+          );
         }
         this.consume(); // ')'
         this.leaveDepth();
 
         if (args.length !== 1) {
-          throw new ParseError(`函数 ${name} 需要 1 个参数，但收到了 ${args.length} 个`, tok.pos);
+          throw new ParseError(
+            `函数 ${name} 需要 1 个参数，但收到了 ${args.length} 个`,
+            `Function ${name}() expects 1 argument, received ${args.length}`,
+            tok.pos,
+          );
         }
 
         this.usesNumpy = true;
@@ -420,11 +457,16 @@ class ExprParser {
       }
 
       if (ALLOWED_MATH_FUNCTIONS.has(name)) {
-        throw new ParseError(`函数 "${name}" 后面需要括号参数，例如 ${name}(x)`, tok.pos);
+        throw new ParseError(
+          `函数 "${name}" 后面需要括号参数，例如 ${name}(x)`,
+          `Function "${name}" requires parentheses, e.g., ${name}(x)`,
+          tok.pos,
+        );
       }
 
       throw new ParseError(
         `不允许的标识符："${name}"。仅支持自变量 x、常数 pi/e/tau 以及白名单数学函数`,
+        `Disallowed identifier "${name}". Only variable x, constants pi/e/tau, and whitelisted math functions are supported`,
         tok.pos,
       );
     }
@@ -433,11 +475,19 @@ class ExprParser {
       this.enterDepth(tok.pos);
       this.consume(); // '('
       if (this.peek().type === "RPAREN") {
-        throw new ParseError("空括号 () 不是有效的数学表达式", tok.pos);
+        throw new ParseError(
+          "空括号 () 不是有效的数学表达式",
+          "Empty parentheses () are not a valid math expression",
+          tok.pos,
+        );
       }
       const inner = this.parseAdd();
       if (this.peek().type !== "RPAREN") {
-        throw new ParseError('缺少右括号 ")"', this.peek().pos);
+        throw new ParseError(
+          '缺少右括号 ")"',
+          'Missing closing parenthesis ")"',
+          this.peek().pos,
+        );
       }
       this.consume(); // ')'
       this.leaveDepth();
@@ -445,10 +495,18 @@ class ExprParser {
     }
 
     if (tok.type === "EOF") {
-      throw new ParseError("表达式不完整，缺少操作数", tok.pos);
+      throw new ParseError(
+        "表达式不完整，缺少操作数",
+        "Incomplete expression: missing operand",
+        tok.pos,
+      );
     }
 
-    throw new ParseError(`此处不应出现 "${tok.value}"`, tok.pos);
+    throw new ParseError(
+      `此处不应出现 "${tok.value}"`,
+      `Unexpected token "${tok.value}"`,
+      tok.pos,
+    );
   }
 }
 
@@ -480,10 +538,8 @@ function emitPythonExpr(node: ExprNode): string {
       return `np.${node.fn}(${node.args.map(emitPythonExpr).join(", ")})`;
     case "unary": {
       const inner = emitPythonExpr(node.operand);
-      // Parenthesize lower-precedence binary (+, -, *, /) or nested unary; keep -(x ** 2) clean as -x ** 2
       const needsParens =
-        (node.operand.kind === "binary" &&
-          (node.operand.op === "+" || node.operand.op === "-")) ||
+        (node.operand.kind === "binary" && node.operand.op !== "**") ||
         node.operand.kind === "unary";
       if (node.op === "+") {
         return needsParens ? `(${inner})` : inner;
@@ -496,9 +552,7 @@ function emitPythonExpr(node: ExprNode): string {
       const rightStr = emitPythonExpr(node.right);
 
       if (node.op === "**") {
-        // Left of ** needs parens if unary or binary (including ** because ** is right-associative)
         const wrapLeft = node.left.kind === "unary" || node.left.kind === "binary";
-        // Right of ** needs parens if lower than unary (e.g. +, -, *, /); unary like 2 ** (-x) is clearer with parens
         const wrapRight =
           node.right.kind === "unary" ||
           (node.right.kind === "binary" && node.right.op !== "**");
@@ -509,7 +563,6 @@ function emitPythonExpr(node: ExprNode): string {
       const rightPrec = precedence(node.right);
 
       const wrapLeft = leftPrec < myPrec;
-      // For non-associative operators (-, /), wrap equal-precedence RHS to preserve semantics: a - (b - c), a / (b * c)
       const wrapRight =
         rightPrec < myPrec ||
         ((node.op === "-" || node.op === "/") && rightPrec === myPrec);
@@ -522,22 +575,30 @@ function emitPythonExpr(node: ExprNode): string {
 /**
  * Safely parses, validates, and compiles a user mathematical expression in variable `x`
  * into a clean Python/NumPy expression string.
- * Rejects arbitrary code execution, attribute access, indexing, imports, and unknown identifiers.
  */
-export function sanitizeMathExpression(input: string): SanitizeExpressionResult {
+export function sanitizeMathExpression(
+  input: string,
+  lang: Language = "zh",
+): SanitizeExpressionResult {
   const trimmed = input.trim();
   if (!trimmed) {
+    const zh = "数学表达式不能为空，请输入如 sin(x) 或 x**2 - 1";
+    const en = "Math expression cannot be empty (e.g., sin(x) or x**2 - 1)";
     return {
       ok: false,
-      error: "数学表达式不能为空，请输入如 sin(x) 或 x**2 - 1",
+      error: lang === "en" ? en : zh,
+      errorEn: en,
       position: 0,
     };
   }
 
   if (trimmed.length > MAX_EXPR_LENGTH) {
+    const zh = `数学表达式过长（最多 ${MAX_EXPR_LENGTH} 个字符）`;
+    const en = `Math expression is too long (max ${MAX_EXPR_LENGTH} characters)`;
     return {
       ok: false,
-      error: `数学表达式过长（最多 ${MAX_EXPR_LENGTH} 个字符）`,
+      error: lang === "en" ? en : zh,
+      errorEn: en,
       position: MAX_EXPR_LENGTH,
     };
   }
@@ -558,13 +619,17 @@ export function sanitizeMathExpression(input: string): SanitizeExpressionResult 
     if (err instanceof ParseError) {
       return {
         ok: false,
-        error: err.message,
+        error: lang === "en" ? err.messageEn : err.message,
+        errorEn: err.messageEn,
         position: err.position,
       };
     }
+    const fallbackEn = err instanceof Error ? err.message : "Failed to parse expression";
+    const fallbackZh = err instanceof Error ? err.message : "表达式解析失败";
     return {
       ok: false,
-      error: err instanceof Error ? err.message : "表达式解析失败",
+      error: lang === "en" ? fallbackEn : fallbackZh,
+      errorEn: fallbackEn,
     };
   }
 }

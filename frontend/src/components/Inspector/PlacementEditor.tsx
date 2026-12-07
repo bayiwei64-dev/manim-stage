@@ -8,6 +8,7 @@ import {
   type PlacementSpec,
   type SceneObject,
 } from "../../core";
+import { useI18n, type MessageKey } from "../../i18n";
 
 interface PlacementEditorProps {
   placement: PlacementSpec | undefined;
@@ -17,29 +18,29 @@ interface PlacementEditorProps {
   onChange: (next: PlacementSpec) => void;
 }
 
-const EDGE_GRID: Array<Array<{ key: Edge2D | "CENTER"; label: string }>> = [
+const EDGE_GRID: Array<Array<{ key: Edge2D | "CENTER"; labelKey: MessageKey }>> = [
   [
-    { key: "UL", label: "左上" },
-    { key: "UP", label: "正上" },
-    { key: "UR", label: "右上" },
+    { key: "UL", labelKey: "edgeUL" },
+    { key: "UP", labelKey: "edgeUP" },
+    { key: "UR", labelKey: "edgeUR" },
   ],
   [
-    { key: "LEFT", label: "正左" },
-    { key: "CENTER", label: "居中" },
-    { key: "RIGHT", label: "正右" },
+    { key: "LEFT", labelKey: "edgeLEFT" },
+    { key: "CENTER", labelKey: "edgeCENTER" },
+    { key: "RIGHT", labelKey: "edgeRIGHT" },
   ],
   [
-    { key: "DL", label: "左下" },
-    { key: "DOWN", label: "正下" },
-    { key: "DR", label: "右下" },
+    { key: "DL", labelKey: "edgeDL" },
+    { key: "DOWN", labelKey: "edgeDOWN" },
+    { key: "DR", labelKey: "edgeDR" },
   ],
 ];
 
-const DIRECTIONS: Array<{ value: Direction2D; label: string }> = [
-  { value: "UP", label: "正上方 (UP)" },
-  { value: "DOWN", label: "正下方 (DOWN)" },
-  { value: "LEFT", label: "正左侧 (LEFT)" },
-  { value: "RIGHT", label: "正右侧 (RIGHT)" },
+const DIRECTIONS: Array<{ value: Direction2D; labelKey: MessageKey }> = [
+  { value: "UP", labelKey: "dirUp" },
+  { value: "DOWN", labelKey: "dirDown" },
+  { value: "LEFT", labelKey: "dirLeft" },
+  { value: "RIGHT", labelKey: "dirRight" },
 ];
 
 export const PlacementEditor: React.FC<PlacementEditorProps> = ({
@@ -49,16 +50,20 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
   aspectRatio = "16:9",
   onChange,
 }) => {
+  const { t } = useI18n();
   const bounds = getFrameBounds(aspectRatio);
   const maxSliderX = Number(Math.max(1.5, bounds.halfW - 0.25).toFixed(2));
   const maxSliderY = Number(Math.max(1.5, bounds.halfH - 0.25).toFixed(2));
+
   const current: PlacementSpec = placement ?? {
     mode: "coordinates",
     x: 0,
     y: 0,
   };
 
-  const otherObjects = allObjects.filter((o) => o.id !== currentObjectId);
+  const otherObjects = allObjects.filter(
+    (o) => o.id !== currentObjectId && o.type !== "value_tracker"
+  );
 
   const switchMode = (mode: PlacementSpec["mode"]) => {
     if (mode === current.mode) return;
@@ -81,17 +86,17 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
     <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
       <div className="flex items-center justify-between">
         <span className="text-xs font-semibold text-slate-200">
-          位置与对齐布局
+          {t("placementTitle")}
         </span>
         {current.mode === "coordinates" && (current.x !== 0 || current.y !== 0) && (
           <button
             type="button"
             onClick={() => onChange({ mode: "coordinates", x: 0, y: 0 })}
             className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-sky-300 transition-colors"
-            title="重置到舞台中心 (0, 0)"
+            title="(0, 0)"
           >
             <RotateCcw className="w-3 h-3" />
-            归中
+            {t("placementCenterReset")}
           </button>
         )}
       </div>
@@ -108,7 +113,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           }`}
         >
           <Compass className="w-3 h-3" />
-          自由坐标
+          {t("placementCoordsTab")}
         </button>
         <button
           type="button"
@@ -120,7 +125,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           }`}
         >
           <Grid3x3 className="w-3 h-3" />
-          九宫格
+          {t("placementEdgeTab")}
         </button>
         <button
           type="button"
@@ -132,7 +137,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           }`}
         >
           <Link2 className="w-3 h-3" />
-          相对定位
+          {t("placementNextToTab")}
         </button>
       </div>
 
@@ -141,7 +146,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
         <div className="space-y-2.5">
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">水平位置 X（左负右正）</span>
+              <span className="text-slate-400">{t("placementXLabel")}</span>
               <span className="font-mono text-sky-300">{current.x.toFixed(1)}</span>
             </div>
             <div className="flex items-center gap-2">
@@ -178,7 +183,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">垂直位置 Y（下负上正）</span>
+              <span className="text-slate-400">{t("placementYLabel")}</span>
               <span className="font-mono text-sky-300">{current.y.toFixed(1)}</span>
             </div>
             <div className="flex items-center gap-2">
@@ -213,7 +218,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
             </div>
           </div>
           <p className="text-[10px] text-slate-500">
-            当前 {aspectRatio} 舞台范围：X ∈ [-{bounds.halfW.toFixed(2)}, {bounds.halfW.toFixed(2)}]，Y ∈ [-{bounds.halfH.toFixed(1)}, {bounds.halfH.toFixed(1)}]。
+            {t("placementBoundsHint", {
+              aspect: aspectRatio,
+              halfW: bounds.halfW.toFixed(2),
+              halfH: bounds.halfH.toFixed(1),
+            })}
           </p>
         </div>
       )}
@@ -248,7 +257,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                       : "bg-[#0B1120] border-slate-400/15 text-slate-300 hover:bg-[#182235]"
                   }`}
                 >
-                  {cell.label}
+                  {t(cell.labelKey)}
                 </button>
               );
             })}
@@ -256,7 +265,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">边距留白 (buff)</span>
+              <span className="text-slate-400">{t("placementBuffLabel")}</span>
               <span className="font-mono text-sky-300">{current.buff.toFixed(2)}</span>
             </div>
             <input
@@ -283,7 +292,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
         <div className="space-y-2.5">
           <div className="space-y-1">
             <label className="text-[11px] text-slate-400 block">
-              参照对象（紧挨着谁排列）
+              {t("placementRefTargetLabel")}
             </label>
             <select
               value={current.targetId}
@@ -297,7 +306,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
               }
               className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
             >
-              <option value="">-- 请选择参照对象 --</option>
+              <option value="">{t("placementRefTargetPlaceholder")}</option>
               {otherObjects.map((obj) => (
                 <option key={obj.id} value={obj.id} className="bg-[#131C31]">
                   {obj.name} ({obj.varName})
@@ -307,7 +316,9 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-slate-400 block">相对方向</label>
+            <label className="text-[11px] text-slate-400 block">
+              {t("placementRefDirLabel")}
+            </label>
             <div className="grid grid-cols-2 gap-1.5">
               {DIRECTIONS.map((dir) => (
                 <button
@@ -327,7 +338,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                       : "bg-[#0B1120] border-slate-400/15 text-slate-300 hover:bg-[#182235]"
                   }`}
                 >
-                  {dir.label}
+                  {t(dir.labelKey)}
                 </button>
               ))}
             </div>
@@ -335,7 +346,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
 
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">间距 (buff)</span>
+              <span className="text-slate-400">{t("placementSpacingLabel")}</span>
               <span className="font-mono text-sky-300">{current.buff.toFixed(2)}</span>
             </div>
             <input

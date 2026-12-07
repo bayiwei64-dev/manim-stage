@@ -358,4 +358,89 @@ describe("validateScene & lifecycle state machine", () => {
     expect(codes.has("INVALID_NUMBER_LINE_RANGE")).toBe(true);
     expect(codes.has("INVALID_SCALE_FACTOR")).toBe(true);
   });
+
+  it("detects ALWAYS_REDRAW_TRACKER_CONFLICT and blocks visual animations on ValueTracker", () => {
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "axes_1",
+          name: "Axes",
+          varName: "axes_1",
+          type: "axes",
+          style: { color: "#94A3B8", opacity: 1 },
+          props: {
+            xRange: [-3, 3, 1],
+            yRange: [-2, 4, 1],
+            xLength: 8,
+            yLength: 4.5,
+            tips: true,
+            includeNumbers: false,
+          },
+        },
+        {
+          id: "plot_1",
+          name: "Curve",
+          varName: "graph_1",
+          type: "function_plot",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { axesId: "axes_1", expression: "x**2", strokeWidth: 4 },
+        },
+        {
+          id: "tracker_1",
+          name: "Tracker t",
+          varName: "t",
+          type: "value_tracker",
+          style: { color: "#A78BFA", opacity: 1 },
+          props: { initialValue: 0, min: -3, max: 3, step: 0.1 },
+        },
+        {
+          id: "area_1",
+          name: "Dynamic Area",
+          varName: "area_1",
+          type: "area",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: {
+            axesId: "axes_1",
+            functionPlotId: "plot_1",
+            xMin: -2,
+            xMax: 2,
+            trackerId: "tracker_1",
+            opacity: 0.35,
+          },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            // Invalid: FadeIn on non-visual ValueTracker
+            { id: "a_bad_vt", objectId: "tracker_1", type: "fade_in", runTime: 1, easing: "smooth", params: {} },
+            // Invalid: set_value on non-ValueTracker
+            { id: "a_bad_sv", objectId: "axes_1", type: "set_value", runTime: 1, easing: "smooth", params: { targetValue: 2 } },
+          ],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [
+            // Conflict: FadeIn on always_redraw area + set_value on its tracker in the same step
+            { id: "a_area", objectId: "area_1", type: "fade_in", runTime: 1, easing: "smooth", params: {} },
+            { id: "a_t", objectId: "tracker_1", type: "set_value", runTime: 1, easing: "smooth", params: { targetValue: 2 } },
+          ],
+        },
+      ],
+    });
+
+    const result = validateScene(doc);
+    const codes = new Set(result.diagnostics.map((d) => d.code));
+    expect(codes.has("NON_VISUAL_ANIMATION_ERROR")).toBe(true);
+    expect(codes.has("INCOMPATIBLE_ANIMATION_OBJECT")).toBe(true);
+    expect(codes.has("ALWAYS_REDRAW_TRACKER_CONFLICT")).toBe(true);
+
+    // Every emitted diagnostic must carry English messageEn
+    for (const diag of result.diagnostics) {
+      expect(diag.messageEn && diag.messageEn.length > 0).toBe(true);
+    }
+  });
 });

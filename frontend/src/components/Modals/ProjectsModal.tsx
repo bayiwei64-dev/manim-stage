@@ -15,23 +15,29 @@ import {
   X,
 } from "lucide-react";
 import { parseSceneDocument, type AspectRatio } from "../../core";
+import { useI18n, type Language } from "../../i18n";
 import { useSceneStore } from "../../store/useSceneStore";
 import { useProjectsStore, type SavedProject } from "../../store/useProjectsStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 
-function formatTimestamp(ts: number): string {
+function formatTimestamp(
+  ts: number,
+  lang: Language,
+  t: (k: "timeJustNow" | "timeMinsAgo" | "timeHoursAgo", p?: Record<string, number>) => string
+): string {
   const diffSec = Math.floor((Date.now() - ts) / 1000);
-  if (diffSec < 60) return "刚刚";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} 分钟前`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} 小时前`;
+  if (diffSec < 60) return t("timeJustNow");
+  if (diffSec < 3600) return t("timeMinsAgo", { n: Math.floor(diffSec / 60) });
+  if (diffSec < 86400) return t("timeHoursAgo", { n: Math.floor(diffSec / 3600) });
   const d = new Date(ts);
   const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(
-    d.getHours()
-  )}:${pad(d.getMinutes())}`;
+  return lang === "zh"
+    ? `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export const ProjectsModal: React.FC = () => {
+  const { lang, t } = useI18n();
   const document = useSceneStore((s) => s.document);
   const loadDocument = useSceneStore((s) => s.loadDocument);
 
@@ -67,12 +73,13 @@ export const ProjectsModal: React.FC = () => {
 
   const handleSaveCurrent = () => {
     const saved = saveCurrentProject(document);
-    showToast(`已保存作品「${saved.title}」到本地作品库`, "success");
+    showToast(t("toastSavedProject", { title: saved.title }), "success");
   };
 
   const handleSaveAsNew = () => {
-    const saved = saveAsNewProject(document, `${document.meta.title}（快照）`);
-    showToast(`已另存为新作品「${saved.title}」`, "success");
+    const suffix = lang === "zh" ? "（快照）" : " (Snapshot)";
+    const saved = saveAsNewProject(document, `${document.meta.title}${suffix}`);
+    showToast(t("toastSavedCopy", { title: saved.title }), "success");
   };
 
   const handleOpenProject = (proj: SavedProject) => {
@@ -88,24 +95,24 @@ export const ProjectsModal: React.FC = () => {
       selectSettings();
     }
     setProjectsModalOpen(false);
-    showToast(`已打开作品「${proj.title}」`, "success");
+    showToast(t("toastOpenedProject", { title: proj.title }), "success");
   };
 
   const handleCreateBlank = () => {
-    const { project, document: blankDoc } = createBlankProject(blankAspect);
+    const { document: blankDoc } = createBlankProject(blankAspect, lang);
     loadDocument(blankDoc);
     resetForDocumentSwitch();
     setActiveTemplateId("custom");
     selectSettings();
     setStageView("canvas");
     setProjectsModalOpen(false);
-    showToast(`已创建空白作品「${project.title}」(${blankAspect})`, "success");
+    showToast(t("toastCreatedBlank", { aspect: blankAspect }), "success");
   };
 
   const handleCommitRename = (id: string) => {
     if (editingTitle.trim()) {
       renameProject(id, editingTitle.trim());
-      showToast("作品名称已更新", "info");
+      showToast(t("toastRenamedProject"), "info");
     }
     setEditingId(null);
   };
@@ -116,9 +123,9 @@ export const ProjectsModal: React.FC = () => {
     if (!file) return;
     try {
       const text = await file.text();
-      const parsed = parseSceneDocument(text);
+      const parsed = parseSceneDocument(text, lang);
       if (!parsed.ok) {
-        showToast(`导入失败：${parsed.error}`, "error");
+        showToast(t("toastImportFailed", { error: parsed.error }), "error");
         return;
       }
       const saved = saveAsNewProject(parsed.data, parsed.data.meta.title);
@@ -132,10 +139,12 @@ export const ProjectsModal: React.FC = () => {
         selectSettings();
       }
       setProjectsModalOpen(false);
-      showToast(`已导入并保存作品「${saved.title}」`, "success");
+      showToast(t("toastImportedProject", { title: saved.title }), "success");
     } catch (err) {
       showToast(
-        `导入失败：${err instanceof Error ? err.message : "无效 JSON 文件"}`,
+        t("toastImportFailed", {
+          error: err instanceof Error ? err.message : "Invalid JSON",
+        }),
         "error"
       );
     }
@@ -158,11 +167,9 @@ export const ProjectsModal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-100">
-                我的本地作品库
+                {t("projectsTitle")}
               </h2>
-              <p className="text-xs text-slate-400">
-                自动持久化到本地浏览器，随时切换、复用与管理多个数学动画工程
-              </p>
+              <p className="text-xs text-slate-400">{t("projectsSubtitle")}</p>
             </div>
           </div>
 
@@ -170,7 +177,7 @@ export const ProjectsModal: React.FC = () => {
             type="button"
             onClick={() => setProjectsModalOpen(false)}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors"
-            title="关闭"
+            title={t("closeBtn")}
           >
             <X className="w-5 h-5" />
           </button>
@@ -185,7 +192,7 @@ export const ProjectsModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
-              保存当前作品
+              {t("projectsSaveCurrent")}
             </button>
             <button
               type="button"
@@ -193,7 +200,7 @@ export const ProjectsModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors"
             >
               <Copy className="w-3.5 h-3.5 text-sky-400" />
-              另存为副本
+              {t("projectsSaveCopy")}
             </button>
             <button
               type="button"
@@ -201,12 +208,12 @@ export const ProjectsModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors"
             >
               <Upload className="w-3.5 h-3.5 text-indigo-400" />
-              导入 .json
+              {t("projectsImportJson")}
             </button>
             <input
               ref={fileInputRef}
               type="file"
-              accept=".json,application/json"
+              accept=".json,.manim-stage.json,.manim-studio.json,.manimstudio.json,application/json"
               onChange={handleImportJson}
               className="hidden"
             />
@@ -217,11 +224,10 @@ export const ProjectsModal: React.FC = () => {
               value={blankAspect}
               onChange={(e) => setBlankAspect(e.target.value as AspectRatio)}
               className="bg-[#0B1120] border border-slate-400/20 rounded-lg px-2 py-1.5 text-xs text-slate-200 outline-none"
-              title="新建空白画布比例"
             >
-              <option value="16:9">16:9 横屏</option>
-              <option value="9:16">9:16 竖屏</option>
-              <option value="1:1">1:1 方屏</option>
+              <option value="16:9">{t("aspect169")}</option>
+              <option value="9:16">{t("aspect916")}</option>
+              <option value="1:1">{t("aspect11")}</option>
             </select>
             <button
               type="button"
@@ -229,7 +235,7 @@ export const ProjectsModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/30 transition-colors"
             >
               <FilePlus2 className="w-3.5 h-3.5" />
-              新建空白场景
+              {t("projectsNewBlank")}
             </button>
           </div>
         </div>
@@ -240,10 +246,10 @@ export const ProjectsModal: React.FC = () => {
             <div className="rounded-2xl border border-dashed border-slate-700 py-12 px-6 text-center space-y-2">
               <FolderOpen className="w-9 h-9 text-slate-600 mx-auto" />
               <div className="text-sm font-medium text-slate-300">
-                本地作品库还是空的
+                {t("projectsEmptyTitle")}
               </div>
               <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
-                点击左上角「保存当前作品」，即可把你正在编辑的数学动画存入本地作品库，方便日后随时继续创作。
+                {t("projectsEmptyDesc")}
               </p>
             </div>
           ) : (
@@ -289,7 +295,7 @@ export const ProjectsModal: React.FC = () => {
                         </span>
                         {isActive && (
                           <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
-                            当前打开
+                            {t("projectsCurrentBadge")}
                           </span>
                         )}
                         <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
@@ -301,15 +307,15 @@ export const ProjectsModal: React.FC = () => {
                     <div className="flex items-center gap-3 text-[11px] text-slate-400">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="w-3 h-3" />
-                        {formatTimestamp(proj.updatedAt)}
+                        {formatTimestamp(proj.updatedAt, lang, t)}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Layers className="w-3 h-3 text-amber-400" />
-                        {proj.objectCount} 个对象
+                        {t("galleryObjectsCount", { count: proj.objectCount })}
                       </span>
                       <span className="inline-flex items-center gap-1">
                         <Film className="w-3 h-3 text-sky-400" />
-                        {proj.stepCount} 个步骤
+                        {t("galleryStepsCount", { count: proj.stepCount })}
                       </span>
                     </div>
                   </div>
@@ -320,7 +326,7 @@ export const ProjectsModal: React.FC = () => {
                       onClick={() => handleOpenProject(proj)}
                       className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-400 text-sky-200 hover:text-slate-950 border border-sky-400/35 transition-colors"
                     >
-                      打开
+                      {t("projectsOpenBtn")}
                     </button>
                     <button
                       type="button"
@@ -328,7 +334,6 @@ export const ProjectsModal: React.FC = () => {
                         setEditingId(proj.id);
                         setEditingTitle(proj.title);
                       }}
-                      title="重命名"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors"
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -336,10 +341,13 @@ export const ProjectsModal: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => {
-                        const copy = duplicateProject(proj.id);
-                        if (copy) showToast(`已复制「${copy.title}」`, "info");
+                        const copy = duplicateProject(proj.id, lang);
+                        if (copy)
+                          showToast(
+                            t("toastSavedCopy", { title: copy.title }),
+                            "info"
+                          );
                       }}
-                      title="复制副本"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-slate-700/60 transition-colors"
                     >
                       <Copy className="w-3.5 h-3.5" />
@@ -348,9 +356,11 @@ export const ProjectsModal: React.FC = () => {
                       type="button"
                       onClick={() => {
                         deleteProject(proj.id);
-                        showToast(`已删除作品「${proj.title}」`, "info");
+                        showToast(
+                          t("toastDeletedProject", { title: proj.title }),
+                          "info"
+                        );
                       }}
-                      title="删除"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -364,13 +374,13 @@ export const ProjectsModal: React.FC = () => {
 
         {/* Footer */}
         <div className="px-6 py-3 border-t border-slate-400/15 bg-[#0F172A]/80 flex items-center justify-between text-xs text-slate-400">
-          <span>共 {projects.length} 个本地作品 · 支持随时导出 `.manim-studio.json` 备份</span>
+          <span>{t("projectsFooterCount", { count: projects.length })}</span>
           <button
             type="button"
             onClick={() => setProjectsModalOpen(false)}
             className="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-medium transition-colors"
           >
-            关闭
+            {t("closeBtn")}
           </button>
         </div>
       </div>

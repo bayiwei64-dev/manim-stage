@@ -1,10 +1,10 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Manim Studio
+title ManimStage
 
 echo ======================================================
-echo   Manim Studio - Local Visual Workbench
+echo   ManimStage - Local Visual Workbench for Manim CE
 echo ======================================================
 echo.
 
@@ -13,7 +13,7 @@ set "EXIT_CODE=%ERRORLEVEL%"
 
 if not "%EXIT_CODE%"=="0" (
     echo.
-    echo [ERROR] Manim Studio stopped with exit code %EXIT_CODE%.
+    echo [ERROR] ManimStage stopped with exit code %EXIT_CODE%.
     echo Please review the messages above before closing this window.
     pause
 )

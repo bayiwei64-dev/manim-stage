@@ -10,7 +10,7 @@ from app.models.error import RenderError
 
 RenderQuality = Literal["draft", "preview", "hd720", "hd1080"]
 AspectRatio = Literal["16:9", "9:16", "1:1"]
-OutputFormat = Literal["mp4", "gif"]
+OutputFormat = Literal["mp4", "gif", "webm", "png"]
 RenderJobStatus = Literal["queued", "running", "cached", "done", "error", "cancelled"]
 
 
@@ -22,6 +22,7 @@ class RenderRequest(BaseModel):
     quality: RenderQuality = "preview"
     aspectRatio: AspectRatio = "16:9"
     outputFormat: OutputFormat = "mp4"
+    transparent: bool = False
     requiresLatex: bool = False
     disableCache: bool = False
 
@@ -34,6 +35,7 @@ class RenderSubmitResponse(BaseModel):
     cacheHit: bool
     contentHash: str
     outputFormat: OutputFormat = "mp4"
+    transparent: bool = False
     videoUrl: str | None = None
     durationMs: int | None = None
     error: RenderError | None = None
@@ -49,6 +51,7 @@ class RenderJobSnapshot(BaseModel):
     cacheHit: bool = False
     contentHash: str
     outputFormat: OutputFormat = "mp4"
+    transparent: bool = False
     videoUrl: str | None = None
     durationMs: int | None = None
     error: RenderError | None = None

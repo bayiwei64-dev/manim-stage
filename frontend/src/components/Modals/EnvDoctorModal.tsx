@@ -15,6 +15,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
+import { useI18n } from "../../i18n";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import {
   clearRenderCache,
@@ -24,32 +25,6 @@ import {
   type ToolStatus,
 } from "../../services/api";
 
-const STATUS_BADGE: Record<
-  ToolStatus,
-  { label: string; className: string; icon: React.ReactNode }
-> = {
-  ok: {
-    label: "正常",
-    className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-    icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-  },
-  warning: {
-    label: "建议优化",
-    className: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-    icon: <AlertTriangle className="w-3.5 h-3.5" />,
-  },
-  missing: {
-    label: "未安装",
-    className: "bg-rose-500/15 text-rose-300 border-rose-500/30",
-    icon: <XCircle className="w-3.5 h-3.5" />,
-  },
-  na: {
-    label: "不适用",
-    className: "bg-slate-500/15 text-slate-300 border-slate-500/30",
-    icon: <Info className="w-3.5 h-3.5" />,
-  },
-};
-
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   if (bytes < 1024) return `${bytes} B`;
@@ -58,12 +33,14 @@ function formatBytes(bytes: number): string {
 }
 
 export const EnvDoctorModal: React.FC = () => {
+  const { lang, t } = useI18n();
   const {
     envModalOpen,
     setEnvModalOpen,
     envReport,
     envLoading,
     envOfflineError,
+    isPlayground,
     checkEnv,
     showToast,
   } = useWorkbenchStore();
@@ -73,9 +50,9 @@ export const EnvDoctorModal: React.FC = () => {
   const [clearingCache, setClearingCache] = useState(false);
 
   useEffect(() => {
-    if (!envModalOpen) return;
+    if (!envModalOpen || isPlayground) return;
     let active = true;
-    void getCacheStats()
+    void getCacheStats(lang)
       .then((stats) => {
         if (active) setCacheStats(stats);
       })
@@ -85,18 +62,44 @@ export const EnvDoctorModal: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [envModalOpen]);
+  }, [envModalOpen, isPlayground, lang]);
 
   if (!envModalOpen) return null;
+
+  const statusBadge: Record<
+    ToolStatus,
+    { label: string; className: string; icon: React.ReactNode }
+  > = {
+    ok: {
+      label: t("envStatusOk"),
+      className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+      icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+    },
+    warning: {
+      label: t("envStatusWarning"),
+      className: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+      icon: <AlertTriangle className="w-3.5 h-3.5" />,
+    },
+    missing: {
+      label: t("envStatusMissing"),
+      className: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+      icon: <XCircle className="w-3.5 h-3.5" />,
+    },
+    na: {
+      label: t("envStatusNa"),
+      className: "bg-slate-500/15 text-slate-300 border-slate-500/30",
+      icon: <Info className="w-3.5 h-3.5" />,
+    },
+  };
 
   const handleCopy = async (key: string, cmd: string) => {
     try {
       await navigator.clipboard.writeText(cmd);
       setCopiedKey(key);
-      showToast("修复命令已复制到剪贴板", "success");
+      showToast(t("toastCopiedCmd"), "success");
       setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
-      showToast("复制失败，请手动选中命令复制", "warning");
+      showToast(t("toastCopyFailed"), "warning");
     }
   };
 
@@ -104,15 +107,18 @@ export const EnvDoctorModal: React.FC = () => {
     if (clearingCache) return;
     setClearingCache(true);
     try {
-      const res = await clearRenderCache();
+      const res = await clearRenderCache(lang);
       showToast(
-        `已清理 ${res.deletedCount} 个缓存文件，释放 ${formatBytes(res.freedBytes)}`,
+        t("toastCacheCleared", {
+          count: res.deletedCount,
+          size: formatBytes(res.freedBytes),
+        }),
         "success"
       );
-      const refreshed = await getCacheStats();
+      const refreshed = await getCacheStats(lang);
       setCacheStats(refreshed);
     } catch {
-      showToast("清理本地渲染缓存失败，请确认后端服务正在运行", "error");
+      showToast(t("toastCacheClearFailed"), "error");
     } finally {
       setClearingCache(false);
     }
@@ -146,18 +152,16 @@ export const EnvDoctorModal: React.FC = () => {
             </div>
             <div>
               <h2 className="text-base font-semibold text-slate-100">
-                本地渲染环境体检（Env Doctor）
+                {t("envTitle")}
               </h2>
-              <p className="text-xs text-slate-400">
-                检测 Python、Manim CE、FFmpeg、LaTeX、纯 ASCII 渲染目录与缓存状态
-              </p>
+              <p className="text-xs text-slate-400">{t("envSubtitle")}</p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setEnvModalOpen(false)}
             className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-700/50 transition-colors"
-            title="关闭"
+            title={t("closeBtn")}
           >
             <X className="w-5 h-5" />
           </button>
@@ -165,19 +169,16 @@ export const EnvDoctorModal: React.FC = () => {
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
-          {envOfflineError ? (
+          {envOfflineError || (isPlayground && !envReport) ? (
             <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-start gap-3">
               <ServerCrash className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
               <div className="space-y-1.5 text-sm">
                 <div className="font-semibold text-rose-200">
-                  无法连接到本地 FastAPI 渲染服务
+                  {t("envOfflineTitle")}
                 </div>
                 <p className="text-xs text-rose-200/80 leading-relaxed">
-                  请先启动后端服务（默认地址 <code className="font-mono">http://127.0.0.1:8765</code>）。您依然可以继续编辑积木、拖拽画布、预览实时 Python 源码和保存工程。
+                  {t("envOfflineDesc")}
                 </p>
-                <div className="text-[11px] font-mono text-rose-300/80 bg-black/25 px-2.5 py-1.5 rounded-lg">
-                  {envOfflineError}
-                </div>
               </div>
             </div>
           ) : envReport ? (
@@ -200,19 +201,19 @@ export const EnvDoctorModal: React.FC = () => {
               <div className="space-y-1">
                 <div className="text-sm font-semibold text-slate-100">
                   {envReport.readyForBasic && envReport.readyForLatex
-                    ? "完整渲染环境已就绪 — 全部 12 种积木（含 LaTeX 公式）与 GIF/MP4 导出均可使用"
+                    ? t("envFullReadyTitle")
                     : envReport.readyForBasic
-                    ? "基础模式已就绪 — 暂未检测到完整 LaTeX 工具链"
-                    : "缺少核心渲染依赖 — 请先安装标红组件后再渲染视频"}
+                    ? t("envBasicReadyTitle")
+                    : t("envMissingTitle")}
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  提示：即使暂未安装 LaTeX，仍可使用文字、2D 坐标函数曲线、数轴和几何积木完整生成动画视频。
+                  {t("envNoLatexNote")}
                 </p>
               </div>
             </div>
           ) : (
             <div className="rounded-xl border border-slate-700/60 bg-slate-800/40 p-6 text-center text-sm text-slate-400">
-              正在扫描本机环境，请稍候...
+              {t("envScanning")}
             </div>
           )}
 
@@ -227,7 +228,7 @@ export const EnvDoctorModal: React.FC = () => {
                 />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-slate-200">
-                    隔离渲染工作目录（防中文路径报错）
+                    {t("envWorkdirTitle")}
                   </div>
                   <div className="text-[11px] font-mono text-slate-400 truncate">
                     {envReport.workDir}
@@ -241,7 +242,7 @@ export const EnvDoctorModal: React.FC = () => {
                     : "bg-amber-500/15 text-amber-300 border-amber-500/30"
                 }`}
               >
-                {envReport.workDirAsciiOk ? "纯 ASCII 路径 ✓" : "含非 ASCII 字符"}
+                {envReport.workDirAsciiOk ? t("envWorkdirOk") : t("envWorkdirWarn")}
               </span>
             </div>
           )}
@@ -250,7 +251,7 @@ export const EnvDoctorModal: React.FC = () => {
           {toolEntries.length > 0 && (
             <div className="space-y-2.5">
               {toolEntries.map(([key, tool]) => {
-                const badge = STATUS_BADGE[tool.status] ?? STATUS_BADGE.na;
+                const badge = statusBadge[tool.status] ?? statusBadge.na;
                 return (
                   <div
                     key={key}
@@ -281,7 +282,7 @@ export const EnvDoctorModal: React.FC = () => {
 
                     {tool.path && (
                       <div className="text-[11px] font-mono text-slate-500 truncate">
-                        路径：{tool.path}
+                        {t("envToolPath")} {tool.path}
                       </div>
                     )}
 
@@ -301,12 +302,12 @@ export const EnvDoctorModal: React.FC = () => {
                           {copiedKey === key ? (
                             <>
                               <Check className="w-3.5 h-3.5 text-emerald-400" />
-                              已复制
+                              {t("envCopiedCmd")}
                             </>
                           ) : (
                             <>
                               <Copy className="w-3.5 h-3.5" />
-                              复制命令
+                              {t("envCopyCmd")}
                             </>
                           )}
                         </button>
@@ -325,13 +326,13 @@ export const EnvDoctorModal: React.FC = () => {
                 <HardDrive className="w-4 h-4 text-sky-400 shrink-0" />
                 <div className="min-w-0">
                   <div className="text-xs font-medium text-slate-200">
-                    本地渲染缓存（L1 极速复用）
+                    {t("envCacheTitle")}
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    已缓存 <span className="font-mono text-sky-300">{cacheStats.count}</span> 个成品视频 / GIF · 占用{" "}
-                    <span className="font-mono text-slate-200">
-                      {formatBytes(cacheStats.totalBytes)}
-                    </span>
+                    {t("envCacheSummary", {
+                      count: cacheStats.count,
+                      size: formatBytes(cacheStats.totalBytes),
+                    })}
                   </div>
                 </div>
               </div>
@@ -342,7 +343,7 @@ export const EnvDoctorModal: React.FC = () => {
                 className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                {clearingCache ? "清理中..." : "清理缓存"}
+                {clearingCache ? t("envClearingCache") : t("envClearCache")}
               </button>
             </div>
           )}
@@ -351,7 +352,7 @@ export const EnvDoctorModal: React.FC = () => {
         {/* Footer */}
         <div className="px-6 py-3.5 border-t border-slate-400/15 bg-[#0F172A]/80 flex items-center justify-between">
           <div className="text-xs text-slate-400">
-            运行平台：{envReport?.platform ?? "检测中"}
+            {t("envPlatform")} {envReport?.platform ?? "—"}
           </div>
           <div className="flex items-center gap-2.5">
             <button
@@ -361,14 +362,14 @@ export const EnvDoctorModal: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 disabled:opacity-50 transition-colors"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${envLoading ? "animate-spin" : ""}`} />
-              {envLoading ? "重新检测中..." : "重新检测"}
+              {envLoading ? t("envRechecking") : t("envRecheck")}
             </button>
             <button
               type="button"
               onClick={() => setEnvModalOpen(false)}
               className="px-4 py-1.5 rounded-lg text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-100 transition-colors"
             >
-              完成
+              {t("doneBtn")}
             </button>
           </div>
         </div>

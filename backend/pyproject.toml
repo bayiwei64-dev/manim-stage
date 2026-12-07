@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "manim-studio-backend"
-version = "1.0.0"
-description = "Local-first FastAPI rendering backend for Manim Studio"
+name = "manim-stage"
+version = "2.1.0"
+description = "Local-first FastAPI rendering backend and CLI for ManimStage"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
@@ -14,6 +14,9 @@ dependencies = [
     "manim>=0.18.0",
     "psutil>=6.0.0",
 ]
+
+[project.scripts]
+manim-stage = "app.cli:main"
 
 [project.optional-dependencies]
 dev = [

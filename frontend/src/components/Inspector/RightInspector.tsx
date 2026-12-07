@@ -19,8 +19,17 @@ import {
   type AnimationType,
   type CompileResult,
   type EasingType,
+  type InspectorFieldSpec,
   type MathTexObject,
+  type SceneObject,
 } from "../../core";
+import {
+  getLocalizedAnimationMeta,
+  getLocalizedDiagnostic,
+  getLocalizedEasingLabel,
+  getLocalizedObjectMeta,
+  useI18n,
+} from "../../i18n";
 import { useSceneStore } from "../../store/useSceneStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { IconByName } from "../common/IconByName";
@@ -34,28 +43,76 @@ interface RightInspectorProps {
   width?: number;
 }
 
-const EASING_OPTIONS: Array<{ value: EasingType; label: string }> = [
-  { value: "smooth", label: "自然缓动 (smooth)" },
-  { value: "linear", label: "匀速运动 (linear)" },
-  { value: "rush_into", label: "加速进入 (rush_into)" },
-  { value: "rush_from", label: "先快后慢 (rush_from)" },
-  { value: "there_and_back", label: "往返弹回 (there_and_back)" },
+const EASING_LIST: EasingType[] = [
+  "smooth",
+  "linear",
+  "rush_into",
+  "rush_from",
+  "there_and_back",
 ];
 
-const ASPECT_OPTIONS: Array<{
-  value: "16:9" | "9:16" | "1:1";
-  label: string;
-  desc: string;
-}> = [
-  { value: "16:9", label: "横屏 16:9", desc: "B站 / 课堂宽屏" },
-  { value: "9:16", label: "竖屏 9:16", desc: "抖音 / 短视频" },
-  { value: "1:1", label: "方屏 1:1", desc: "公众号 / 封面" },
-];
+function shouldShowObjectField(
+  obj: SceneObject,
+  field: InspectorFieldSpec
+): boolean {
+  const props = obj.props as unknown as Record<string, unknown>;
+  if (obj.type === "line") {
+    const isTangent = props.mode === "tangent";
+    if (isTangent && (field.key === "start" || field.key === "end")) {
+      return false;
+    }
+    if (
+      !isTangent &&
+      (field.key === "axesId" ||
+        field.key === "functionPlotId" ||
+        field.key === "trackerId" ||
+        field.key === "tangentLength")
+    ) {
+      return false;
+    }
+    if (field.key === "dashLength" && !props.dashed) {
+      return false;
+    }
+  }
+
+  if (obj.type === "dot") {
+    const hasAxes = typeof props.axesId === "string" && props.axesId.trim().length > 0;
+    const hasCurveTracker =
+      hasAxes &&
+      typeof props.functionPlotId === "string" &&
+      props.functionPlotId.trim().length > 0 &&
+      typeof props.trackerId === "string" &&
+      props.trackerId.trim().length > 0;
+
+    if (
+      !hasAxes &&
+      (field.key === "dataCoords" ||
+        field.key === "functionPlotId" ||
+        field.key === "trackerId")
+    ) {
+      return false;
+    }
+    if (hasCurveTracker && field.key === "dataCoords") {
+      return false;
+    }
+  }
+
+  if (obj.type === "area") {
+    const hasTracker =
+      typeof props.trackerId === "string" && props.trackerId.trim().length > 0;
+    if (hasTracker && field.key === "xMax") {
+      return false;
+    }
+  }
+
+  return true;
+}
 
 export const RightInspector: React.FC<RightInspectorProps> = ({
   compiled,
   width,
 }) => {
+  const { lang, t } = useI18n();
   const document = useSceneStore((s) => s.document);
   const updateMeta = useSceneStore((s) => s.updateMeta);
   const updateSettings = useSceneStore((s) => s.updateSettings);
@@ -98,14 +155,16 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
       ? selectedStep.actions.find((a) => a.id === selection.actionId) ?? null
       : null;
 
-  // Find paired MathTex object if the selected MathTex participates in any transform_matching_tex step
   const linkedMorphPartner = useMemo<MathTexObject | null>(() => {
     if (!selectedObject || selectedObject.type !== "math_tex") return null;
     for (const step of document.timeline) {
       if (step.kind !== "play") continue;
       for (const act of step.actions) {
         if (act.type !== "transform_matching_tex") continue;
-        const toId = typeof act.params?.toObjectId === "string" ? act.params.toObjectId : "";
+        const toId =
+          typeof act.params?.toObjectId === "string"
+            ? act.params.toObjectId
+            : "";
         if (act.objectId === selectedObject.id && toId) {
           const partner = document.objects.find(
             (o) => o.id === toId && o.type === "math_tex"
@@ -129,7 +188,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
     }
     if (activeInspectorTab === "animation") {
       if (selectedAction) {
-        return d.actionId === selectedAction.id || d.stepId === selectedStep?.id;
+        return (
+          d.actionId === selectedAction.id || d.stepId === selectedStep?.id
+        );
       }
       if (selectedStep) {
         return d.stepId === selectedStep.id;
@@ -139,46 +200,67 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
   });
 
   const handleConfirmDerive = (sourceObj: MathTexObject, newLatex: string) => {
-    const res = deriveNextFormulaStep(sourceObj.id, newLatex);
+    const res = deriveNextFormulaStep(sourceObj.id, newLatex, lang);
     if (!res) {
-      showToast("生成推导步骤失败，请检查公式内容", "error");
+      showToast(t("toastDeriveFailed"), "error");
       return;
     }
     openDeriveWizard(null);
     selectObject(res.newObjectId);
     showToast(
-      `已生成下一步公式与平滑变形步骤（智能匹配 ${res.isolatedTokens.length} 个公共片段）！`,
+      t("toastDerivedFormula", { count: res.isolatedTokens.length }),
       "success"
     );
   };
 
-  const handleSmartMatchIsolate = (obj: MathTexObject, partner: MathTexObject) => {
+  const handleSmartMatchIsolate = (
+    obj: MathTexObject,
+    partner: MathTexObject
+  ) => {
     const tokens = autoIsolateLatexTokens(obj.props.latex, partner.props.latex);
     if (tokens.length === 0) {
-      showToast("两个公式间暂未发现可自动对齐的公共符号", "info");
+      showToast(t("toastSmartMatchEmpty"), "info");
       return;
     }
     updateObjectProp(obj.id, "substringsToIsolate", tokens);
     updateObjectProp(partner.id, "substringsToIsolate", tokens);
     showToast(
-      `已为「${obj.name}」与「${partner.name}」智能匹配 ${tokens.length} 个公共片段！`,
+      t("toastSmartMatched", {
+        count: tokens.length,
+        a: obj.name,
+        b: partner.name,
+      }),
       "success"
     );
   };
 
-  const handleQuickAddAnim = (objectId: string, animType: AnimationType, label: string) => {
-    const res = addQuickAnimationForObject(objectId, animType);
+  const handleQuickAddAnim = (
+    objectId: string,
+    animType: AnimationType,
+    label: string
+  ) => {
+    const res = addQuickAnimationForObject(objectId, animType, lang);
     if (!res) {
-      showToast(`当前对象暂不支持「${label}」动画`, "warning");
+      showToast(t("toastQuickAnimUnsupported", { label }), "warning");
       return;
     }
     selectAction(res.stepId, res.actionId);
-    showToast(`已在时间轴末尾添加「${label}」动画步骤`, "success");
+    showToast(t("toastQuickAnimAdded", { label }), "success");
   };
 
   const isDeriveOpen =
     selectedObject?.type === "math_tex" &&
     deriveTargetObjectId === selectedObject.id;
+
+  const aspectOptions: Array<{
+    value: "16:9" | "9:16" | "1:1";
+    label: string;
+    desc: string;
+  }> = [
+    { value: "16:9", label: t("aspect169"), desc: t("aspect169Desc") },
+    { value: "9:16", label: t("aspect916"), desc: t("aspect916Desc") },
+    { value: "1:1", label: t("aspect11"), desc: t("aspect11Desc") },
+  ];
 
   return (
     <aside
@@ -197,7 +279,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           }`}
         >
           <Box className="w-3.5 h-3.5" />
-          对象属性
+          {t("tabObject")}
         </button>
         <button
           type="button"
@@ -209,7 +291,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           }`}
         >
           <Sparkles className="w-3.5 h-3.5" />
-          动画属性
+          {t("tabAnimation")}
         </button>
         <button
           type="button"
@@ -221,13 +303,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           }`}
         >
           <Settings2 className="w-3.5 h-3.5" />
-          场景设置
+          {t("tabScene")}
         </button>
       </div>
 
       {/* Inspector Scrollable Body */}
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
-        {/* Inline Diagnostics for Selected Item */}
+        {/* Inline Diagnostics */}
         {relevantDiagnostics.length > 0 && (
           <div className="space-y-1.5">
             {relevantDiagnostics.map((diag, idx) => (
@@ -244,7 +326,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 ) : (
                   <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
                 )}
-                <span className="leading-relaxed">{diag.message}</span>
+                <span className="leading-relaxed">
+                  {getLocalizedDiagnostic(diag, lang)}
+                </span>
               </div>
             ))}
           </div>
@@ -255,6 +339,11 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           (selectedObject ? (
             (() => {
               const desc = objectRegistry[selectedObject.type];
+              const objMeta = getLocalizedObjectMeta(desc, lang);
+              const isNonVisual = Boolean(
+                (desc as { isNonVisual?: boolean } | undefined)?.isNonVisual
+              );
+
               const isDotBoundToAxes =
                 selectedObject.type === "dot" &&
                 Boolean(
@@ -267,19 +356,23 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     )
                 );
 
+              const visibleFields = desc.inspectorFields.filter((f) =>
+                shouldShowObjectField(selectedObject, f)
+              );
+
               const quickAnimButtons: Array<{
                 label: string;
                 animType: AnimationType;
               }> = [
                 {
-                  label: "出现",
+                  label: t("quickAppear"),
                   animType: desc?.defaultEntranceAnimation ?? "fade_in",
                 },
-                { label: "高亮", animType: "indicate" },
-                { label: "移动", animType: "move_to" },
-                { label: "缩放", animType: "scale" },
-                { label: "变色", animType: "set_color" },
-                { label: "退场", animType: "fade_out" },
+                { label: t("quickIndicate"), animType: "indicate" },
+                { label: t("quickMove"), animType: "move_to" },
+                { label: t("quickScale"), animType: "scale" },
+                { label: t("quickColor"), animType: "set_color" },
+                { label: t("quickExit"), animType: "fade_out" },
               ];
 
               return (
@@ -296,14 +389,27 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       <IconByName name={desc?.icon} className="w-4 h-4" />
                     </span>
                     <div className="min-w-0">
-                      <div className="text-xs font-semibold text-slate-100 truncate">
-                        {desc?.displayName ?? selectedObject.type}
+                      <div className="text-xs font-semibold text-slate-100 truncate flex items-center gap-1.5">
+                        <span>{objMeta.displayName || selectedObject.type}</span>
+                        {isNonVisual && (
+                          <span className="text-[9px] font-medium px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-200 border border-purple-400/35">
+                            {t("nonVisualBadge")}
+                          </span>
+                        )}
                       </div>
                       <div className="text-[11px] text-slate-400 truncate">
-                        {desc?.description}
+                        {objMeta.description}
                       </div>
                     </div>
                   </div>
+
+                  {/* Non-Visual ValueTracker explainer */}
+                  {isNonVisual && (
+                    <div className="rounded-xl bg-purple-500/10 border border-purple-400/25 p-3 flex items-start gap-2 text-[11px] text-purple-200 leading-relaxed">
+                      <Info className="w-4 h-4 text-purple-300 shrink-0 mt-0.5" />
+                      <span>{t("valueTrackerNote")}</span>
+                    </div>
+                  )}
 
                   {/* 1-Click Formula Derivation CTA / Inline Wizard for MathTex */}
                   {selectedObject.type === "math_tex" &&
@@ -327,14 +433,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-100 group-hover:text-white">
                             <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                            推导下一步（公式平滑变形）
+                            {t("deriveCtaTitle")}
                           </span>
-                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/35">
-                            1 键生成
+                          <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 border border-amber-400/35 shrink-0">
+                            {t("deriveCtaBadge")}
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-300/90 mt-1 leading-relaxed">
-                          自动复制公式、识别公共符号并创建 TransformMatchingTex 变形步骤
+                          {t("deriveCtaDesc")}
                         </p>
                       </button>
                     ))}
@@ -343,7 +449,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <label className="text-[11px] text-slate-400 block">
-                        显示名称
+                        {t("displayNameLabel")}
                       </label>
                       <input
                         type="text"
@@ -358,7 +464,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     </div>
                     <div className="space-y-1">
                       <label className="text-[11px] text-slate-400 block">
-                        Python 变量名
+                        {t("pyVarNameLabel")}
                       </label>
                       <input
                         type="text"
@@ -378,9 +484,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <div className="space-y-3.5 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                       <Sliders className="w-3.5 h-3.5 text-sky-400" />
-                      <span>核心内容与尺寸</span>
+                      <span>{t("corePropsTitle")}</span>
                     </div>
-                    {desc.inspectorFields.map((field) => {
+                    {visibleFields.map((field) => {
                       const smartMatchFn =
                         selectedObject.type === "math_tex" &&
                         field.key === "substringsToIsolate" &&
@@ -406,7 +512,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                           }
                           onChange={(val) => {
                             updateObjectProp(selectedObject.id, field.key, val);
-                            // When binding a dot to an Axes for the first time, initialize dataCoords if absent
                             if (
                               selectedObject.type === "dot" &&
                               field.key === "axesId" &&
@@ -418,6 +523,25 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                                 0, 0,
                               ]);
                             }
+                            if (
+                              selectedObject.type === "line" &&
+                              field.key === "mode" &&
+                              val === "tangent"
+                            ) {
+                              const lineProps = selectedObject.props as unknown as Record<string, unknown>;
+                              if (!lineProps.axesId) {
+                                const ax = document.objects.find((o) => o.type === "axes");
+                                if (ax) updateObjectProp(selectedObject.id, "axesId", ax.id);
+                              }
+                              if (!lineProps.functionPlotId) {
+                                const plot = document.objects.find((o) => o.type === "function_plot");
+                                if (plot) updateObjectProp(selectedObject.id, "functionPlotId", plot.id);
+                              }
+                              if (!lineProps.trackerId) {
+                                const tr = document.objects.find((o) => o.type === "value_tracker");
+                                if (tr) updateObjectProp(selectedObject.id, "trackerId", tr.id);
+                              }
+                            }
                           }}
                           allObjects={document.objects}
                           excludeObjectId={selectedObject.id}
@@ -427,48 +551,51 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     })}
                   </div>
 
-                  {/* Style Section: Color + Opacity */}
-                  <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
-                    <div className="text-xs font-semibold text-slate-200">
-                      外观颜色与透明度
-                    </div>
-                    <ColorField
-                      value={selectedObject.style.color}
-                      onChange={(hex) =>
-                        updateObjectStyle(selectedObject.id, { color: hex })
-                      }
-                    />
-                    <div className="space-y-1 pt-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-400">整体不透明度</span>
-                        <span className="font-mono text-slate-200">
-                          {Math.round(selectedObject.style.opacity * 100)}%
-                        </span>
+                  {/* Style Section: Hidden for non-visual objects like ValueTracker */}
+                  {!isNonVisual && (
+                    <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
+                      <div className="text-xs font-semibold text-slate-200">
+                        {t("styleTitle")}
                       </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={selectedObject.style.opacity}
-                        onChange={(e) =>
-                          updateObjectStyle(selectedObject.id, {
-                            opacity: Number(e.target.value),
-                          })
+                      <ColorField
+                        value={selectedObject.style.color}
+                        onChange={(hex) =>
+                          updateObjectStyle(selectedObject.id, { color: hex })
                         }
-                        className="w-full studio-slider"
                       />
+                      <div className="space-y-1 pt-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-400">
+                            {t("opacityLabel")}
+                          </span>
+                          <span className="font-mono text-slate-200">
+                            {Math.round(selectedObject.style.opacity * 100)}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={selectedObject.style.opacity}
+                          onChange={(e) =>
+                            updateObjectStyle(selectedObject.id, {
+                              opacity: Number(e.target.value),
+                            })
+                          }
+                          className="w-full studio-slider"
+                        />
+                      </div>
                     </div>
-                  </div>
+                  )}
 
-                  {/* Placement Layout Editor */}
-                  {desc.supportsPlacement &&
+                  {/* Placement Layout Editor (hidden for non-visual objects) */}
+                  {!isNonVisual &&
+                    desc.supportsPlacement &&
                     (isDotBoundToAxes ? (
                       <div className="rounded-xl bg-sky-500/10 border border-sky-400/25 p-3 flex items-start gap-2 text-[11px] text-sky-200 leading-relaxed">
                         <Info className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-                        <span>
-                          当前标记点已绑定到坐标系，位置由上方「数据坐标 (x, y)」精确决定（生成 <code className="font-mono">axes.c2p(...)</code>）。取消绑定坐标系后即可自由拖拽世界坐标。
-                        </span>
+                        <span>{t("dotBoundToAxesNote")}</span>
                       </div>
                     ) : (
                       <PlacementEditor
@@ -483,35 +610,55 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                     ))}
 
                   {/* Quick-Add Animation Action Bar */}
-                  <div className="space-y-2.5 rounded-xl bg-[#131C31]/85 border border-slate-400/15 p-3">
-                    <div className="flex items-center justify-between">
-                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                        <Zap className="w-3.5 h-3.5 text-amber-400" />
-                        快速添加动画
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        1 键追加到时间轴
-                      </span>
+                  {isNonVisual ? (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleQuickAddAnim(
+                          selectedObject.id,
+                          "set_value",
+                          getLocalizedAnimationMeta(
+                            animationRegistry.set_value,
+                            lang
+                          ).displayName
+                        )
+                      }
+                      className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-purple-500/20 hover:bg-purple-500/30 text-purple-100 border border-purple-400/40 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <Zap className="w-3.5 h-3.5 text-amber-300" />
+                      {t("quickSetValue")}
+                    </button>
+                  ) : (
+                    <div className="space-y-2.5 rounded-xl bg-[#131C31]/85 border border-slate-400/15 p-3">
+                      <div className="flex items-center justify-between">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                          <Zap className="w-3.5 h-3.5 text-amber-400" />
+                          {t("quickAnimateTitle")}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          {t("quickAnimateHint")}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {quickAnimButtons.map((btn) => (
+                          <button
+                            key={btn.animType}
+                            type="button"
+                            onClick={() =>
+                              handleQuickAddAnim(
+                                selectedObject.id,
+                                btn.animType,
+                                btn.label
+                              )
+                            }
+                            className="py-1.5 px-2 rounded-lg text-[11px] font-medium bg-[#0B1120] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 hover:border-sky-400/40 transition-colors"
+                          >
+                            + {btn.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {quickAnimButtons.map((btn) => (
-                        <button
-                          key={btn.label}
-                          type="button"
-                          onClick={() =>
-                            handleQuickAddAnim(
-                              selectedObject.id,
-                              btn.animType,
-                              btn.label
-                            )
-                          }
-                          className="py-1.5 px-2 rounded-lg text-[11px] font-medium bg-[#0B1120] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 hover:border-sky-400/40 transition-colors"
-                        >
-                          + {btn.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  )}
                 </div>
               );
             })()
@@ -519,10 +666,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center space-y-2">
               <Box className="w-7 h-7 text-slate-500 mx-auto" />
               <div className="text-xs font-medium text-slate-300">
-                未选中任何场景对象
+                {t("noObjectSelectedTitle")}
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                在左侧「场景对象」列表中点击任意积木，或直接在交互画布中点击并拖拽元素即可调整属性。
+                {t("noObjectSelectedDesc")}
               </p>
               {document.objects.length > 0 && (
                 <button
@@ -530,7 +677,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   onClick={() => selectObject(document.objects[0].id)}
                   className="mt-1 px-3 py-1.5 rounded-lg text-xs bg-sky-500/15 text-sky-300 border border-sky-400/30 hover:bg-sky-500/25 transition-colors"
                 >
-                  选中第一个对象
+                  {t("selectFirstObjectBtn")}
                 </button>
               )}
             </div>
@@ -541,10 +688,22 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           (selectedAction && selectedStep && selectedStep.kind === "play" ? (
             (() => {
               const animDesc = animationRegistry[selectedAction.type];
+              const animMeta = getLocalizedAnimationMeta(animDesc, lang);
               const targetObj = document.objects.find(
                 (o) => o.id === selectedAction.objectId
               );
+              const targetIsNonVisual = Boolean(
+                targetObj &&
+                  (objectRegistry[targetObj.type] as { isNonVisual?: boolean })
+                    ?.isNonVisual
+              );
+
+              // Strict compatibility: value_tracker ONLY allows set_value; visual objects NEVER allow set_value
               const compatibleAnimations = ANIMATION_LIST.filter((a) => {
+                if (targetIsNonVisual) {
+                  return a.type === "set_value";
+                }
+                if (a.type === "set_value") return false;
                 if (!targetObj || !a.allowedObjectTypes) return true;
                 return a.allowedObjectTypes.includes(targetObj.type);
               });
@@ -558,10 +717,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       </span>
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-slate-100 truncate">
-                          {animDesc?.displayName ?? selectedAction.type}
+                          {animMeta.displayName || selectedAction.type}
                         </div>
                         <div className="text-[11px] text-slate-400 truncate">
-                          {animDesc?.description}
+                          {animMeta.description}
                         </div>
                       </div>
                     </div>
@@ -570,7 +729,6 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       onClick={() =>
                         deleteAction(selectedStep.id, selectedAction.id)
                       }
-                      title="删除此动画项"
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors shrink-0"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -580,15 +738,42 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   {/* Target Object Picker */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-200 block">
-                      作用对象
+                      {t("animTargetLabel")}
                     </label>
                     <select
                       value={selectedAction.objectId}
-                      onChange={(e) =>
-                        updateAction(selectedStep.id, selectedAction.id, {
-                          objectId: e.target.value,
-                        })
-                      }
+                      onChange={(e) => {
+                        const nextObjId = e.target.value;
+                        const nextObj = document.objects.find(
+                          (o) => o.id === nextObjId
+                        );
+                        const nextNonVisual = Boolean(
+                          nextObj &&
+                            (
+                              objectRegistry[nextObj.type] as {
+                                isNonVisual?: boolean;
+                              }
+                            )?.isNonVisual
+                        );
+                        if (nextNonVisual && selectedAction.type !== "set_value") {
+                          updateAction(selectedStep.id, selectedAction.id, {
+                            objectId: nextObjId,
+                            type: "set_value",
+                          });
+                        } else if (
+                          !nextNonVisual &&
+                          selectedAction.type === "set_value"
+                        ) {
+                          updateAction(selectedStep.id, selectedAction.id, {
+                            objectId: nextObjId,
+                            type: "fade_in",
+                          });
+                        } else {
+                          updateAction(selectedStep.id, selectedAction.id, {
+                            objectId: nextObjId,
+                          });
+                        }
+                      }}
                       className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
                     >
                       {document.objects.map((o) => (
@@ -602,7 +787,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   {/* Animation Type Picker */}
                   <div className="space-y-1.5">
                     <label className="text-xs font-medium text-slate-200 block">
-                      动画类型
+                      {t("animTypeLabel")}
                     </label>
                     <select
                       value={selectedAction.type}
@@ -613,11 +798,18 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                       }
                       className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
                     >
-                      {compatibleAnimations.map((a) => (
-                        <option key={a.type} value={a.type} className="bg-[#131C31]">
-                          {a.displayName} ({a.type})
-                        </option>
-                      ))}
+                      {compatibleAnimations.map((a) => {
+                        const meta = getLocalizedAnimationMeta(a, lang);
+                        return (
+                          <option
+                            key={a.type}
+                            value={a.type}
+                            className="bg-[#131C31]"
+                          >
+                            {meta.displayName} ({a.type})
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -625,7 +817,9 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
                     <div className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="text-slate-300">动画时长 (秒)</span>
+                        <span className="text-slate-300">
+                          {t("animDurationLabel")}
+                        </span>
                         <span className="font-mono text-sky-300">
                           {selectedAction.runTime.toFixed(1)}s
                         </span>
@@ -647,7 +841,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
                     <div className="space-y-1">
                       <label className="text-xs text-slate-300 block">
-                        速度曲线（缓动）
+                        {t("animEasingLabel")}
                       </label>
                       <select
                         value={selectedAction.easing}
@@ -658,13 +852,13 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         }
                         className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
                       >
-                        {EASING_OPTIONS.map((opt) => (
+                        {EASING_LIST.map((eVal) => (
                           <option
-                            key={opt.value}
-                            value={opt.value}
+                            key={eVal}
+                            value={eVal}
                             className="bg-[#131C31]"
                           >
-                            {opt.label}
+                            {getLocalizedEasingLabel(eVal, lang)}
                           </option>
                         ))}
                       </select>
@@ -675,7 +869,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   {animDesc && animDesc.inspectorFields.length > 0 && (
                     <div className="space-y-3.5 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
                       <div className="text-xs font-semibold text-slate-200">
-                        动画专属参数
+                        {t("animCustomParamsTitle")}
                       </div>
                       {animDesc.inspectorFields.map((field) => (
                         <DynamicField
@@ -707,17 +901,17 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                 </span>
                 <div>
                   <div className="text-xs font-semibold text-slate-100">
-                    停顿留白步骤 (Wait)
+                    {t("waitCardTitle")}
                   </div>
                   <div className="text-[11px] text-slate-400">
-                    让观众有时间消化当前画面与公式
+                    {t("waitCardDesc")}
                   </div>
                 </div>
               </div>
 
               <div className="space-y-1.5">
                 <label className="text-xs font-medium text-slate-200 block">
-                  步骤备注名
+                  {t("waitLabelInput")}
                 </label>
                 <input
                   type="text"
@@ -725,14 +919,14 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                   onChange={(e) =>
                     updateStep(selectedStep.id, { label: e.target.value })
                   }
-                  placeholder="例如：停顿讲解"
+                  placeholder={t("waitLabelPlaceholder")}
                   className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-sky-400"
                 />
               </div>
 
               <div className="space-y-2 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-slate-300">停顿时长</span>
+                  <span className="text-slate-300">{t("waitDurationLabel")}</span>
                   <span className="font-mono text-amber-300">
                     {selectedStep.duration.toFixed(1)}s
                   </span>
@@ -772,10 +966,10 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
             <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center space-y-2">
               <Sparkles className="w-7 h-7 text-slate-500 mx-auto" />
               <div className="text-xs font-medium text-slate-300">
-                未选中时间轴动画项
+                {t("noAnimSelectedTitle")}
               </div>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                在底部「时间轴」中点击任意动画标签或停顿卡片，即可调整动画类型、时长、缓动曲线与目标参数。
+                {t("noAnimSelectedDesc")}
               </p>
             </div>
           ))}
@@ -785,12 +979,12 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
           <div className="space-y-4">
             <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
               <div className="text-xs font-semibold text-slate-200">
-                场景基础信息
+                {t("sceneBasicTitle")}
               </div>
 
               <div className="space-y-1">
                 <label className="text-[11px] text-slate-400 block">
-                  动画标题
+                  {t("sceneTitleField")}
                 </label>
                 <input
                   type="text"
@@ -802,20 +996,20 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
               <div className="space-y-1">
                 <label className="text-[11px] text-slate-400 block">
-                  场景说明（可选）
+                  {t("sceneDescField")}
                 </label>
                 <textarea
                   rows={2}
                   value={document.meta.description ?? ""}
                   onChange={(e) => updateMeta({ description: e.target.value })}
-                  placeholder="写一段简短的教学场景介绍..."
+                  placeholder={t("sceneDescPlaceholder")}
                   className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none resize-none"
                 />
               </div>
 
               <div className="space-y-1">
                 <label className="text-[11px] text-slate-400 block">
-                  Manim Scene 类名（Python 标识符）
+                  {t("sceneClassField")}
                 </label>
                 <input
                   type="text"
@@ -831,11 +1025,11 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
             <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
               <div className="text-xs font-semibold text-slate-200">
-                画布比例与背景
+                {t("sceneAspectBgTitle")}
               </div>
 
               <div className="grid grid-cols-3 gap-1.5">
-                {ASPECT_OPTIONS.map((opt) => (
+                {aspectOptions.map((opt) => (
                   <button
                     key={opt.value}
                     type="button"
@@ -856,7 +1050,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
               <div className="space-y-1.5 pt-1">
                 <label className="text-[11px] text-slate-400 block">
-                  舞台背景色
+                  {t("sceneBgColorLabel")}
                 </label>
                 <ColorField
                   value={document.settings.backgroundColor}
@@ -866,7 +1060,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
 
               <div className="space-y-1 pt-1">
                 <label className="text-[11px] text-slate-400 block">
-                  默认中文字体（可选，留空使用系统字体）
+                  {t("sceneDefaultFontLabel")}
                 </label>
                 <input
                   type="text"
@@ -878,7 +1072,7 @@ export const RightInspector: React.FC<RightInspectorProps> = ({
                         : undefined,
                     })
                   }
-                  placeholder="例如 Microsoft YaHei 或 Noto Sans SC"
+                  placeholder={t("sceneFontPlaceholder")}
                   className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
                 />
               </div>

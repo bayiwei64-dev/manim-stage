@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  AreaChart,
   ArrowRight,
   ArrowUpRight,
   Axis3d,
@@ -30,6 +31,7 @@ import {
   Shapes,
   Shuffle,
   Sigma,
+  Sliders,
   Sparkles,
   Square,
   TrendingUp,
@@ -40,6 +42,10 @@ import {
 } from "lucide-react";
 
 const ICON_MAP: Record<string, React.ComponentType<LucideProps>> = {
+  AreaChart,
+  areachart: AreaChart,
+  Sliders,
+  sliders: Sliders,
   Sigma,
   sigma: Sigma,
   Type,

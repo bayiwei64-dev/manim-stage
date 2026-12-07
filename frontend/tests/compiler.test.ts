@@ -5,6 +5,7 @@ import {
   createDefaultObject,
   findLinesByNodeId,
   findSourceNodeByLine,
+  getActiveVisualObjectIdsAtEnd,
   pyRawOrEscapedString,
   pyString,
   sanitizeIdentifier,
@@ -824,5 +825,265 @@ describe("compileScene", () => {
     expect(basic.code).not.toContain(".get_tex(");
     expect(basic.diagnostics.some((d) => d.code === "LATEX_FALLBACK_NUMBER_LINE_NUMBERS")).toBe(true);
     expect(basic.diagnostics.some((d) => d.code === "LATEX_FALLBACK_BRACE_LABEL")).toBe(true);
+    // Scenes without dynamic tangent must NOT emit _build_tangent_line helper
+    expect(basic.code).not.toContain("def _build_tangent_line");
+  });
+
+  it("compiles v2.1 ValueTracker, static & dynamic Area, dynamic Dot, and screen-space dynamic Tangent Line", () => {
+    const doc = createBaseDoc({
+      settings: {
+        sceneClassName: "CalculusLinkageScene",
+        backgroundColor: "#0F172A",
+        aspectRatio: "16:9",
+      },
+      objects: [
+        // Deliberately declare dependents before axes/curve/tracker to verify topological sort
+        {
+          id: "area_dyn",
+          name: "动态面积",
+          varName: "area_dyn",
+          type: "area",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: {
+            axesId: "axes_1",
+            functionPlotId: "curve_1",
+            xMin: -2,
+            xMax: 2,
+            trackerId: "tracker_1",
+            opacity: 0.35,
+          },
+        },
+        {
+          id: "area_static",
+          name: "静态面积",
+          varName: "area_static",
+          type: "area",
+          style: { color: "#83C167", opacity: 1 },
+          props: {
+            axesId: "axes_1",
+            functionPlotId: "curve_1",
+            xMin: -1,
+            xMax: 1,
+            opacity: 0.25,
+          },
+        },
+        {
+          id: "dot_dyn",
+          name: "动点",
+          varName: "dot_dyn",
+          type: "dot",
+          style: { color: "#FC6255", opacity: 1 },
+          props: {
+            radius: 0.12,
+            fillOpacity: 1,
+            axesId: "axes_1",
+            dataCoords: [-2, 0.4],
+            functionPlotId: "curve_1",
+            trackerId: "tracker_1",
+          },
+        },
+        {
+          id: "tan_dyn",
+          name: "动态切线",
+          varName: "tan_dyn",
+          type: "line",
+          style: { color: "#FACC15", opacity: 1 },
+          props: {
+            start: [0, 0],
+            end: [1, 0],
+            dashed: true,
+            dashLength: 0.12,
+            strokeWidth: 3,
+            mode: "tangent",
+            axesId: "axes_1",
+            functionPlotId: "curve_1",
+            trackerId: "tracker_1",
+            tangentLength: 2.6,
+          },
+        },
+        {
+          id: "tracker_1",
+          name: "Tracker t",
+          varName: "t",
+          type: "value_tracker",
+          style: { color: "#A78BFA", opacity: 1 },
+          props: { initialValue: -2, min: -3, max: 3, step: 0.1 },
+        },
+        {
+          id: "curve_1",
+          name: "曲线",
+          varName: "graph_1",
+          type: "function_plot",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { axesId: "axes_1", expression: "0.35*x**2 - 1", xRange: [-3, 3], strokeWidth: 4 },
+        },
+        {
+          id: "axes_1",
+          name: "坐标系",
+          varName: "axes_1",
+          type: "axes",
+          style: { color: "#94A3B8", opacity: 1 },
+          props: {
+            xRange: [-3.5, 3.5, 1],
+            yRange: [-2, 4, 1],
+            xLength: 8,
+            yLength: 4.5,
+            tips: true,
+            includeNumbers: false,
+          },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            { id: "a1", objectId: "axes_1", type: "create", runTime: 1, easing: "smooth", params: {} },
+            { id: "a2", objectId: "curve_1", type: "create", runTime: 1, easing: "smooth", params: {} },
+          ],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [
+            { id: "a3", objectId: "area_static", type: "fade_in", runTime: 0.8, easing: "smooth", params: {} },
+            { id: "a4", objectId: "area_dyn", type: "fade_in", runTime: 0.8, easing: "smooth", params: {} },
+            { id: "a5", objectId: "dot_dyn", type: "grow_from_center", runTime: 0.8, easing: "smooth", params: {} },
+            { id: "a6", objectId: "tan_dyn", type: "fade_in", runTime: 0.8, easing: "smooth", params: {} },
+          ],
+        },
+        {
+          id: "s3",
+          kind: "play",
+          actions: [
+            { id: "a7", objectId: "tracker_1", type: "set_value", runTime: 2.2, easing: "smooth", params: { targetValue: 2.2 } },
+          ],
+        },
+      ],
+    });
+
+    const res = compileScene(doc);
+    expect(res.hasErrors).toBe(false);
+    expect(res.diagnostics).toHaveLength(0);
+
+    // Must emit numpy & _build_tangent_line helper ONCE, NEVER TangentLine or angle_of_tangent or VMobject() fallback
+    expect(res.code).toContain("import numpy as np");
+    expect(res.code.match(/def _build_tangent_line/g)).toHaveLength(1);
+    expect(res.code).not.toContain("TangentLine(");
+    expect(res.code).not.toContain("angle_of_tangent");
+    expect(res.code).not.toContain("else VMobject()");
+
+    // Verify topological order: axes_1 -> graph_1 & t -> area_dyn / dot_dyn / tan_dyn
+    expect(res.code.indexOf("axes_1 = Axes(")).toBeLessThan(res.code.indexOf("graph_1 = axes_1.plot("));
+    expect(res.code.indexOf("graph_1 = axes_1.plot(")).toBeLessThan(res.code.indexOf("area_dyn = always_redraw("));
+    expect(res.code.indexOf("t = ValueTracker(-2)")).toBeLessThan(res.code.indexOf("area_dyn = always_redraw("));
+
+    // Verify exact codegen specs
+    expect(res.code).toContain(
+      'area_static = axes_1.get_area(graph_1, x_range=[-1, 1], color="#83C167", opacity=0.25, stroke_width=0)',
+    );
+    expect(res.code).toContain(
+      'area_dyn = always_redraw(lambda: axes_1.get_area(graph_1, x_range=[min(-2, t.get_value()), max(-2, t.get_value())], color="#38BDF8", opacity=0.35, stroke_width=0))',
+    );
+    expect(res.code).toContain(
+      'dot_dyn = always_redraw(lambda: Dot(point=axes_1.i2gp(float(np.clip(t.get_value(), graph_1.t_min, graph_1.t_max)), graph_1), radius=0.12, color="#FC6255", fill_opacity=1))',
+    );
+    expect(res.code).toContain(
+      'tan_dyn = always_redraw(lambda: _build_tangent_line(axes_1, graph_1, t.get_value(), length=2.6, dashed=True, dash_length=0.12, color="#FACC15", stroke_width=3))',
+    );
+    expect(res.code).toContain("self.play(t.animate.set_value(2.2), run_time=2.2)");
+
+    // SourceMap remains 100% accurate with _build_tangent_line in header
+    const lines = res.code.split("\n");
+    const step3 = findLinesByNodeId(res.sourceMap, "s3", "step")!;
+    expect(lines[step3.startLine - 1]).toContain("t.animate.set_value(2.2)");
+
+    // getActiveVisualObjectIdsAtEnd must exclude ValueTracker (`tracker_1`)!
+    const activeVisual = getActiveVisualObjectIdsAtEnd(doc);
+    expect(activeVisual).not.toContain("tracker_1");
+    expect(activeVisual).toEqual(
+      expect.arrayContaining(["axes_1", "curve_1", "area_static", "area_dyn", "dot_dyn", "tan_dyn"]),
+    );
+  });
+
+  it("supports previewStepId (K=0 vs K>0) and omitBackgroundColor with exact SourceMap", () => {
+    const doc = createBaseDoc({
+      objects: [
+        {
+          id: "c1",
+          name: "Circle",
+          varName: "circle_1",
+          type: "circle",
+          style: { color: "#38BDF8", opacity: 1 },
+          props: { radius: 1, fillOpacity: 0.2, strokeWidth: 4 },
+        },
+        {
+          id: "t1",
+          name: "Tracker",
+          varName: "t",
+          type: "value_tracker",
+          style: { color: "#A78BFA", opacity: 1 },
+          props: { initialValue: 0, min: -5, max: 5, step: 0.1 },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [{ id: "a1", objectId: "c1", type: "create", runTime: 1, easing: "smooth", params: {} }],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [{ id: "a2", objectId: "c1", type: "shift", runTime: 1, easing: "smooth", params: { dx: 1, dy: 0 } }],
+        },
+        {
+          id: "s3",
+          kind: "play",
+          actions: [{ id: "a3", objectId: "c1", type: "fade_out", runTime: 1, easing: "smooth", params: {} }],
+        },
+      ],
+    });
+
+    // K === 0: NO next_section calls, truncates s2 and s3
+    const p0 = compileScene(doc, { previewStepId: "s1" });
+    expect(p0.code).not.toContain("self.next_section");
+    expect(p0.code).toContain("Create(circle_1)");
+    expect(p0.code).not.toContain("shift(RIGHT)");
+    expect(p0.code).not.toContain("FadeOut(circle_1)");
+
+    // K > 0 (s2): wraps s1 in skip_animations=True and s2 in skip_animations=False, truncates s3
+    const p1 = compileScene(doc, { previewStepId: "s2", omitBackgroundColor: true });
+    expect(p1.code).not.toContain("self.camera.background_color");
+    expect(p1.code).toContain("self.next_section(skip_animations=True)");
+    expect(p1.code).toContain("self.next_section(skip_animations=False)");
+    expect(p1.code.indexOf("skip_animations=True")).toBeLessThan(p1.code.indexOf("Create(circle_1)"));
+    expect(p1.code.indexOf("Create(circle_1)")).toBeLessThan(p1.code.indexOf("skip_animations=False"));
+    expect(p1.code.indexOf("skip_animations=False")).toBeLessThan(p1.code.indexOf("shift(RIGHT)"));
+    expect(p1.code).not.toContain("FadeOut(circle_1)");
+
+    const p1Lines = p1.code.split("\n");
+    const s2Map = findLinesByNodeId(p1.sourceMap, "s2", "step")!;
+    expect(p1Lines[s2Map.startLine - 1]).toContain("shift(RIGHT)");
+
+    // At end of full timeline, c1 faded out -> active visual list is empty (and t1 is non-visual!)
+    expect(getActiveVisualObjectIdsAtEnd(doc)).toEqual([]);
+  });
+
+  it("auto-links ValueTracker and Area cleanly via createDefaultObject", () => {
+    const t1 = createDefaultObject("value_tracker", [], "en");
+    expect(t1.varName).toBe("t");
+    const t2 = createDefaultObject("value_tracker", [t1], "en");
+    expect(t2.varName).toBe("tracker_1");
+
+    const axes = createDefaultObject("axes", [t1], "en");
+    const plot = createDefaultObject("function_plot", [t1, axes], "en");
+    const area = createDefaultObject("area", [t1, axes, plot], "en");
+    expect(area.type).toBe("area");
+    if (area.type === "area") {
+      expect(area.props.axesId).toBe(axes.id);
+      expect(area.props.functionPlotId).toBe(plot.id);
+      expect(area.props.trackerId).toBe(t1.id);
+    }
   });
 });

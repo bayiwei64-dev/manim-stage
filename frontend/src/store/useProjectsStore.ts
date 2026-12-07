@@ -1,7 +1,11 @@
 import { create } from "zustand";
 import type { AspectRatio, SceneDocument } from "../core";
+import type { Language } from "../i18n/messages";
+import { migrateLegacyStorage } from "./storageMigration";
 
-const STORAGE_KEY = "manim-studio:projects:v1";
+migrateLegacyStorage();
+
+const STORAGE_KEY = "manim-stage:projects:v1";
 
 export interface SavedProject {
   id: string;
@@ -45,7 +49,7 @@ function persistProjects(projects: SavedProject[]): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(projects));
   } catch {
-    // Storage quota exceeded or disabled; ignore gracefully
+    // Storage quota exceeded or disabled
   }
 }
 
@@ -58,9 +62,12 @@ export interface ProjectsStoreState {
   saveAsNewProject: (doc: SceneDocument, name?: string) => SavedProject;
   loadProject: (id: string) => SceneDocument | null;
   renameProject: (id: string, title: string) => void;
-  duplicateProject: (id: string) => SavedProject | null;
+  duplicateProject: (id: string, lang?: Language) => SavedProject | null;
   deleteProject: (id: string) => void;
-  createBlankProject: (aspectRatio?: AspectRatio) => {
+  createBlankProject: (
+    aspectRatio?: AspectRatio,
+    lang?: Language
+  ) => {
     project: SavedProject;
     document: SceneDocument;
   };
@@ -74,7 +81,7 @@ export const useProjectsStore = create<ProjectsStoreState>((set, get) => ({
 
   saveCurrentProject: (doc, name) => {
     const state = get();
-    const trimmedName = (name ?? doc.meta.title ?? "未命名数学动画").trim() || "未命名数学动画";
+    const trimmedName = (name ?? doc.meta.title ?? "Untitled Scene").trim() || "Untitled Scene";
     const cloned = cloneDoc(doc);
     cloned.meta.title = trimmedName;
     const now = Date.now();
@@ -117,7 +124,7 @@ export const useProjectsStore = create<ProjectsStoreState>((set, get) => ({
   },
 
   saveAsNewProject: (doc, name) => {
-    const trimmedName = (name ?? doc.meta.title ?? "未命名数学动画").trim() || "未命名数学动画";
+    const trimmedName = (name ?? doc.meta.title ?? "Untitled Scene").trim() || "Untitled Scene";
     const cloned = cloneDoc(doc);
     cloned.meta.title = trimmedName;
     const created: SavedProject = {
@@ -160,11 +167,11 @@ export const useProjectsStore = create<ProjectsStoreState>((set, get) => ({
     set({ projects: next });
   },
 
-  duplicateProject: (id) => {
+  duplicateProject: (id, lang = "en") => {
     const found = get().projects.find((p) => p.id === id);
     if (!found) return null;
     const copyDoc = cloneDoc(found.document);
-    const copyTitle = `${found.title} 副本`;
+    const copyTitle = lang === "zh" ? `${found.title} 副本` : `${found.title} Copy`;
     copyDoc.meta.title = copyTitle;
     const created: SavedProject = {
       id: makeProjectId(),
@@ -191,13 +198,14 @@ export const useProjectsStore = create<ProjectsStoreState>((set, get) => ({
     });
   },
 
-  createBlankProject: (aspectRatio = "16:9") => {
+  createBlankProject: (aspectRatio = "16:9", lang = "en") => {
     const blankDoc: SceneDocument = {
       schemaVersion: "1.0",
       meta: {
         id: makeProjectId(),
-        title: "新建空白动画",
-        description: "从零开始的数学动画作品",
+        title: lang === "zh" ? "新建空白动画" : "Blank Animation",
+        description:
+          lang === "zh" ? "从零开始的数学动画作品" : "Blank ManimStage scene",
       },
       settings: {
         sceneClassName: "CustomMathScene",

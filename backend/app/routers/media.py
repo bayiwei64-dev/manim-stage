@@ -1,4 +1,4 @@
-"""Immutable content-addressed MP4/GIF media hosting and local render cache endpoints."""
+"""Immutable content-addressed MP4/GIF/WebM/PNG media hosting and local cache endpoints."""
 
 from __future__ import annotations
 
@@ -10,17 +10,20 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
+from app.i18n import resolve_lang, tr
 from app.models.render import CacheStatsResponse, ClearCacheResponse
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
-_VALID_HASH_RE = re.compile(r"^[0-9a-f]{16,64}$")
+_VALID_MEDIA_FILENAME_RE = re.compile(r"^([0-9a-f]{16,64})\.(mp4|gif|webm|png)$")
 _UNSAFE_FILENAME_RE = re.compile(r'[\\/:*?"<>|\r\n\x00-\x1f]')
 _MEDIA_TYPES: dict[str, str] = {
     "mp4": "video/mp4",
     "gif": "image/gif",
+    "webm": "video/webm",
+    "png": "image/png",
 }
-_CACHED_SUFFIXES = frozenset({".mp4", ".gif"})
+_CACHED_SUFFIXES = frozenset({".mp4", ".gif", ".webm", ".png"})
 
 
 def _sanitize_download_filename(
@@ -30,16 +33,19 @@ def _sanitize_download_filename(
     dot_ext = f".{ext}"
     cleaned = _UNSAFE_FILENAME_RE.sub("_", (raw_name or "").strip()).strip(". ")
     if not cleaned:
-        cleaned = f"manim-studio-{fallback_hash[:12]}"
-    lower_cleaned = cleaned.lower()
-    if lower_cleaned.endswith(".mp4") or lower_cleaned.endswith(".gif"):
-        stem = cleaned[:-4]
+        cleaned = f"manim-stage-{fallback_hash[:12]}"
+
+    cleaned_path = Path(cleaned)
+    if cleaned_path.suffix.lower() in _CACHED_SUFFIXES:
+        stem = cleaned_path.stem
     else:
         stem = cleaned
+
+    stem = stem.strip(". ") or f"manim-stage-{fallback_hash[:12]}"
     utf8_name = f"{stem}{dot_ext}"
 
     ascii_stem = "".join(ch if (32 <= ord(ch) < 127 and ch not in '"\\;') else "_" for ch in stem)
-    ascii_stem = ascii_stem.strip("_ .") or f"manim-studio-{fallback_hash[:12]}"
+    ascii_stem = ascii_stem.strip("_ .") or f"manim-stage-{fallback_hash[:12]}"
     ascii_name = f"{ascii_stem}{dot_ext}"
     return ascii_name, utf8_name
 
@@ -96,32 +102,39 @@ def clear_render_cache(request: Request) -> ClearCacheResponse:
     return ClearCacheResponse(deletedCount=deleted_count, freedBytes=freed_bytes)
 
 
-@router.get("/{content_hash}.{ext}")
+@router.get("/{media_filename}")
 def get_rendered_media(
-    content_hash: str,
-    ext: str,
+    media_filename: str,
     request: Request,
     download: int = Query(default=0, description="Set to 1 to force attachment download"),
     filename: str | None = Query(default=None, description="Optional filename when downloading"),
 ) -> FileResponse:
-    normalized_ext = ext.lower()
-    media_type = _MEDIA_TYPES.get(normalized_ext)
-    if media_type is None:
-        raise HTTPException(status_code=400, detail="不支持的媒体格式")
+    lang = resolve_lang(request)
+    match = _VALID_MEDIA_FILENAME_RE.fullmatch(media_filename)
+    if match is None:
+        raise HTTPException(
+            status_code=400,
+            detail=tr(lang, "Invalid media identifier or format", "无效的媒体标识或文件格式"),
+        )
 
-    if not _VALID_HASH_RE.fullmatch(content_hash):
-        raise HTTPException(status_code=400, detail="无效的视频哈希标识")
+    content_hash, ext = match.group(1), match.group(2)
+    media_type = _MEDIA_TYPES[ext]
 
     cache_dir: Path = request.app.state.work_dirs.cache_dir.resolve()
-    target = (cache_dir / f"{content_hash}.{normalized_ext}").resolve()
+    target = (cache_dir / f"{content_hash}.{ext}").resolve()
 
     if target.parent != cache_dir:
-        raise HTTPException(status_code=400, detail="非法路径访问")
+        raise HTTPException(
+            status_code=400,
+            detail=tr(lang, "Invalid media path", "非法路径访问"),
+        )
 
     if not target.is_file():
-        raise HTTPException(status_code=404, detail="视频或动图文件不存在或已过期")
+        raise HTTPException(
+            status_code=404,
+            detail=tr(lang, "Media file not found or expired", "视频或图片文件不存在或已过期"),
+        )
 
-    # Best-effort LRU touch
     try:
         os.utime(target, None)
     except OSError:
@@ -131,7 +144,7 @@ def get_rendered_media(
         "Cache-Control": "public, max-age=31536000, immutable",
     }
     if download == 1:
-        ascii_name, utf8_name = _sanitize_download_filename(filename, content_hash, normalized_ext)
+        ascii_name, utf8_name = _sanitize_download_filename(filename, content_hash, ext)
         headers["Content-Disposition"] = (
             f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(utf8_name)}'
         )

@@ -16,6 +16,11 @@ import {
   type ObjectDescriptor,
   type ObjectType,
 } from "../../core";
+import {
+  getLocalizedCategoryLabel,
+  getLocalizedObjectMeta,
+  useI18n,
+} from "../../i18n";
 import { useSceneStore } from "../../store/useSceneStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { IconByName } from "../common/IconByName";
@@ -25,14 +30,9 @@ interface LeftSidebarProps {
   width?: number;
 }
 
-const CATEGORY_META: Array<{ key: ObjectCategory; label: string }> = [
-  { key: "math", label: "公式与文字" },
-  { key: "graph", label: "坐标与函数" },
-  { key: "geometry", label: "基础几何" },
-  { key: "annotation", label: "高亮与标注" },
-];
+const CATEGORIES: ObjectCategory[] = ["math", "graph", "geometry", "annotation"];
 
-function descriptorNeedsLatex(desc: ObjectDescriptor): boolean {
+function descriptorNeedsLatex(desc: ObjectDescriptor<any, any>): boolean {
   if (typeof desc.requiresLatex === "function") {
     return desc.requiresLatex(desc.defaultProps as never);
   }
@@ -43,6 +43,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
   compiled,
   width,
 }) => {
+  const { lang, t } = useI18n();
   const objects = useSceneStore((s) => s.document.objects);
   const addObject = useSceneStore((s) => s.addObject);
   const duplicateObject = useSceneStore((s) => s.duplicateObject);
@@ -59,24 +60,24 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
   const handleAddBlock = (type: ObjectType) => {
     const desc = objectRegistry[type];
-    const res = addObject(type, true);
+    const meta = getLocalizedObjectMeta(desc, lang);
+    const res = addObject(type, true, lang);
     selectObject(res.objectId);
-    if (latexUnavailable && descriptorNeedsLatex(desc)) {
-      showToast(
-        `已添加「${desc.displayName}」，注意：当前未安装 LaTeX，渲染该积木前请先安装 TeX Live / MiKTeX`,
-        "warning"
-      );
+    if (res.isNonVisual) {
+      showToast(t("toastAddedNonVisual", { name: meta.displayName }), "info");
+    } else if (latexUnavailable && descriptorNeedsLatex(desc)) {
+      showToast(t("toastAddedLatexWarn", { name: meta.displayName }), "warning");
     } else {
-      showToast(`已添加「${desc.displayName}」并自动加入出场动画`, "success");
+      showToast(t("toastAddedObject", { name: meta.displayName }), "success");
     }
   };
 
   const handleDuplicate = (e: React.MouseEvent, objectId: string) => {
     e.stopPropagation();
-    const newId = duplicateObject(objectId);
+    const newId = duplicateObject(objectId, lang);
     if (newId) {
       selectObject(newId);
-      showToast("已复制对象副本", "info");
+      showToast(t("toastDuplicatedObject"), "info");
     }
   };
 
@@ -91,7 +92,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         selectSettings();
       }
     }
-    showToast(`已移除对象「${name}」及关联动画`, "info");
+    showToast(t("toastDeletedObject", { name }), "info");
   };
 
   const diagByObj = new Map<string, "error" | "warning">();
@@ -108,48 +109,51 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
       style={{ width: width ? `${width}px` : undefined }}
       className="w-[264px] shrink-0 bg-[#0F172A] border-r border-slate-400/15 flex flex-col overflow-hidden select-none"
     >
-      {/* Top half: 12-Block Object Library */}
-      <div className="flex flex-col min-h-0 border-b border-slate-400/15 max-h-[58%]">
+      {/* Top half: 14-Block Object Library */}
+      <div className="flex flex-col min-h-0 border-b border-slate-400/15 max-h-[60%]">
         <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-slate-400/10 bg-[#131C31]/60">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
             <Sparkles className="w-3.5 h-3.5 text-sky-400" />
-            <span>积木库</span>
+            <span>{t("libraryTitle")}</span>
             <span className="text-[10px] font-mono text-slate-500">
               ({OBJECT_LIST.length})
             </span>
           </div>
-          <span className="text-[10px] text-slate-400">点击即添加</span>
+          <span className="text-[10px] text-slate-400">{t("libraryHint")}</span>
         </div>
 
         <div className="p-2.5 overflow-y-auto space-y-3">
-          {CATEGORY_META.map((cat) => {
-            const items = OBJECT_LIST.filter((d) => d.category === cat.key);
+          {CATEGORIES.map((cat) => {
+            const items = OBJECT_LIST.filter((d) => d.category === cat);
             if (items.length === 0) return null;
             return (
-              <div key={cat.key} className="space-y-1.5">
+              <div key={cat} className="space-y-1.5">
                 <div className="text-[11px] font-medium text-slate-400 px-0.5 flex items-center justify-between">
-                  <span>{cat.label}</span>
+                  <span>{getLocalizedCategoryLabel(cat, lang)}</span>
                   <span className="text-[10px] font-mono text-slate-600">
                     {items.length}
                   </span>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {items.map((desc) => {
+                    const meta = getLocalizedObjectMeta(desc, lang);
                     const needsLatex = descriptorNeedsLatex(desc);
                     const warnLatex = latexUnavailable && needsLatex;
+                    const isNonVisual = Boolean(
+                      (desc as { isNonVisual?: boolean }).isNonVisual
+                    );
+
                     return (
                       <button
                         key={desc.type}
                         type="button"
                         onClick={() => handleAddBlock(desc.type)}
-                        title={
-                          warnLatex
-                            ? `${desc.description}（当前未检测到 LaTeX，添加后仅可编辑源码，渲染需安装 LaTeX）`
-                            : desc.description
-                        }
+                        title={meta.description}
                         className={`group relative text-left px-2 py-1.5 rounded-xl border transition-all flex flex-col gap-1 ${
                           warnLatex
                             ? "bg-[#131C31]/70 border-amber-500/25 hover:border-amber-400/50 hover:bg-[#182235]"
+                            : isNonVisual
+                            ? "bg-[#171832] border-purple-400/25 hover:border-purple-400/55 hover:bg-[#1E2042]"
                             : "bg-[#131C31] border-slate-400/15 hover:border-sky-400/45 hover:bg-[#182235]"
                         }`}
                       >
@@ -167,11 +171,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                         </div>
                         <div className="min-w-0">
                           <div className="text-[11.5px] font-medium text-slate-200 group-hover:text-white truncate">
-                            {desc.displayName}
+                            {meta.displayName}
                           </div>
+                          {isNonVisual && (
+                            <span className="inline-block mt-0.5 text-[9px] font-medium px-1.5 py-0.2 rounded bg-purple-500/20 text-purple-200 border border-purple-400/35">
+                              {t("nonVisualBadge")}
+                            </span>
+                          )}
                           {warnLatex && (
                             <span className="inline-block mt-0.5 text-[9px] font-medium px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                              需 LaTeX
+                              {t("needsLatexBadge")}
                             </span>
                           )}
                         </div>
@@ -190,7 +199,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
         <div className="px-3.5 py-2.5 flex items-center justify-between border-b border-slate-400/10 bg-[#131C31]/60">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
             <Layers className="w-3.5 h-3.5 text-amber-400" />
-            <span>场景对象</span>
+            <span>{t("sceneObjectsTitle")}</span>
           </div>
           <span className="text-[10px] font-mono text-slate-400 bg-slate-800/80 px-1.5 py-0.5 rounded">
             {objects.length}
@@ -199,14 +208,16 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {objects.length === 0 ? (
-            <div className="text-center py-8 px-3 text-xs text-slate-500 leading-relaxed">
-              当前场景还没有对象。
-              <br />
-              点击上方积木块即可一键创建！
+            <div className="text-center py-8 px-3 text-xs text-slate-500 leading-relaxed whitespace-pre-line">
+              {t("sceneObjectsEmpty")}
             </div>
           ) : (
             objects.map((obj) => {
               const desc = objectRegistry[obj.type];
+              const meta = getLocalizedObjectMeta(desc, lang);
+              const isNonVisual = Boolean(
+                (desc as { isNonVisual?: boolean } | undefined)?.isNonVisual
+              );
               const isSelected =
                 selection.kind === "object" && selection.objectId === obj.id;
               const diagSeverity = diagByObj.get(obj.id);
@@ -230,14 +241,24 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/10"
-                      style={{ backgroundColor: obj.style.color }}
-                    />
+                    {isNonVisual ? (
+                      <span className="text-[9px] font-mono font-semibold px-1 py-0.2 rounded bg-purple-500/20 text-purple-200 border border-purple-400/35 shrink-0">
+                        f(t)
+                      </span>
+                    ) : (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-white/10"
+                        style={{ backgroundColor: obj.style.color }}
+                      />
+                    )}
                     <IconByName
                       name={desc?.icon}
                       className={`w-3.5 h-3.5 shrink-0 ${
-                        isSelected ? "text-sky-300" : "text-slate-400"
+                        isSelected
+                          ? "text-sky-300"
+                          : isNonVisual
+                          ? "text-purple-300"
+                          : "text-slate-400"
                       }`}
                     />
                     <div className="min-w-0">
@@ -250,7 +271,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-400 flex items-center gap-1.5">
                         <span className="truncate">
-                          {desc?.displayName ?? obj.type}
+                          {meta.displayName || obj.type}
                         </span>
                         <span className="text-slate-600">·</span>
                         <span className="font-mono text-slate-500 truncate">
@@ -262,14 +283,10 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
 
                   <div className="flex items-center gap-0.5 shrink-0">
                     {diagSeverity === "error" && (
-                      <span title="该对象存在配置错误，请点击查看属性面板">
-                        <AlertCircle className="w-3.5 h-3.5 text-rose-400 mr-0.5" />
-                      </span>
+                      <AlertCircle className="w-3.5 h-3.5 text-rose-400 mr-0.5" />
                     )}
                     {diagSeverity === "warning" && (
-                      <span title="该对象有提示建议">
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 mr-0.5" />
-                      </span>
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400 mr-0.5" />
                     )}
 
                     {obj.type === "math_tex" && (
@@ -279,7 +296,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                           e.stopPropagation();
                           openDeriveWizard(obj.id);
                         }}
-                        title="✨ 推导下一步（公式平滑变形）"
+                        title={t("outlinerDeriveTooltip")}
                         className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-amber-300 hover:text-amber-200 hover:bg-amber-500/15 transition-all"
                       >
                         <Sparkles className="w-3 h-3" />
@@ -289,7 +306,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleDuplicate(e, obj.id)}
-                      title="复制此对象 (Ctrl+D)"
+                      title={t("outlinerDuplicateTooltip")}
                       className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-sky-300 hover:bg-slate-700/60 transition-all"
                     >
                       <Copy className="w-3 h-3" />
@@ -297,7 +314,7 @@ export const LeftSidebar: React.FC<LeftSidebarProps> = ({
                     <button
                       type="button"
                       onClick={(e) => handleDelete(e, obj.id, obj.name)}
-                      title="删除此对象 (Delete)"
+                      title={t("outlinerDeleteTooltip")}
                       className="opacity-0 group-hover:opacity-100 p-1 rounded-md text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-all"
                     >
                       <Trash2 className="w-3 h-3" />

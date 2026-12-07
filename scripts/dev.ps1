@@ -1,10 +1,11 @@
 <#
 .SYNOPSIS
-  Manim Studio Windows one-click local development launcher.
+  ManimStage Windows one-click local development launcher.
 .DESCRIPTION
   Starts the FastAPI backend (127.0.0.1:8765) using backend\.venv\Scripts\python.exe
-  and the Vite frontend dev server (localhost:5173), automatically augmenting PATH
-  for WinGet FFmpeg / MiKTeX / TeX Live and cleaning up child process trees on Ctrl+C.
+  and the Vite frontend dev server (127.0.0.1:5173), automatically augmenting PATH
+  for WinGet FFmpeg / MiKTeX / TeX Live, bootstrapping backend\.venv via uv or standard
+  python -m venv if needed, and cleaning up child process trees on Ctrl+C.
 #>
 
 [CmdletBinding()]
@@ -23,7 +24,8 @@ $env:PYTHONIOENCODING = 'utf-8'
 $RootDir = Split-Path -Parent $PSScriptRoot
 $BackendDir = Join-Path $RootDir 'backend'
 $FrontendDir = Join-Path $RootDir 'frontend'
-$VenvPython = Join-Path $BackendDir '.venv\Scripts\python.exe'
+$VenvDir = Join-Path $BackendDir '.venv'
+$VenvPython = Join-Path $VenvDir 'Scripts\python.exe'
 
 function Add-PathIfExists {
     param([string]$Dir)
@@ -70,13 +72,39 @@ if (Test-Path 'C:\texlive') {
     }
 }
 
-# Pre-flight checks
+# Bootstrap backend virtualenv automatically (prefer uv if installed, else standard python -m venv)
 if (-not (Test-Path -LiteralPath $VenvPython)) {
-    Write-Host '[ERROR] Backend virtualenv not found:' $VenvPython -ForegroundColor Red
-    Write-Host 'Run the following first:' -ForegroundColor Yellow
-    Write-Host '  uv venv --python 3.12 backend\.venv'
-    Write-Host '  uv pip install --python backend\.venv\Scripts\python.exe -e backend'
-    exit 1
+    Write-Host '[INFO] Backend virtualenv not found; bootstrapping backend\.venv ...' -ForegroundColor Cyan
+    $UvCmd = Get-Command uv -ErrorAction SilentlyContinue
+    if ($UvCmd) {
+        & $UvCmd.Source venv --python 3.12 $VenvDir
+        & $UvCmd.Source pip install --python $VenvPython -e $BackendDir
+    } else {
+        $SysPython = $null
+        $PyLauncher = Get-Command py -ErrorAction SilentlyContinue
+        if ($PyLauncher) {
+            try {
+                & $PyLauncher.Source -3 --version 2>&1 | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    & $PyLauncher.Source -3 -m venv $VenvDir
+                    $SysPython = $VenvPython
+                }
+            } catch {
+                $SysPython = $null
+            }
+        }
+        if (-not $SysPython) {
+            $PyCmd = Get-Command python -ErrorAction SilentlyContinue
+            if (-not $PyCmd) {
+                Write-Host '[ERROR] Neither uv nor Python 3.11+ was found in PATH.' -ForegroundColor Red
+                Write-Host 'Please install Python 3.12 (https://www.python.org/downloads/) or uv (winget install Astral-Sh.uv).' -ForegroundColor Yellow
+                exit 1
+            }
+            & $PyCmd.Source -m venv $VenvDir
+        }
+        & $VenvPython -m pip install --upgrade pip
+        & $VenvPython -m pip install -e $BackendDir
+    }
 }
 
 $NpmCmd = (Get-Command npm.cmd -ErrorAction SilentlyContinue)
@@ -101,8 +129,8 @@ if (-not $NoReload) {
 }
 
 Write-Host '======================================================' -ForegroundColor Cyan
-Write-Host '  Manim Studio Local Dev Server' -ForegroundColor Cyan
-Write-Host "  Frontend : http://localhost:$FrontendPort" -ForegroundColor Green
+Write-Host '  ManimStage v2.1 Local Dev Server' -ForegroundColor Cyan
+Write-Host "  Frontend : http://127.0.0.1:$FrontendPort" -ForegroundColor Green
 Write-Host "  Backend  : http://127.0.0.1:$BackendPort" -ForegroundColor Green
 Write-Host "  API Docs : http://127.0.0.1:$BackendPort/docs" -ForegroundColor Green
 Write-Host '  Press Ctrl+C to stop both services.' -ForegroundColor DarkGray
@@ -173,5 +201,5 @@ try {
 } finally {
     Stop-ProcessTree -Proc $frontendProc -Label 'Frontend (Vite)'
     Stop-ProcessTree -Proc $backendProc -Label 'Backend (Uvicorn)'
-    Write-Host '[DONE] Manim Studio dev servers stopped.' -ForegroundColor Cyan
+    Write-Host '[DONE] ManimStage dev servers stopped.' -ForegroundColor Cyan
 }

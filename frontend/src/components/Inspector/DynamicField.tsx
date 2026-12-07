@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Plus, Sparkles, X } from "lucide-react";
 import type { InspectorFieldSpec, SceneObject } from "../../core";
+import { getLocalizedFieldLabel, useI18n } from "../../i18n";
 import { ColorField } from "./ColorField";
 import { ExpressionField } from "./ExpressionField";
 import { LatexField } from "./LatexField";
@@ -11,7 +12,6 @@ interface DynamicFieldProps {
   onChange: (value: unknown) => void;
   allObjects: SceneObject[];
   excludeObjectId?: string;
-  /** Optional smart-match callback (used for MathTex substringsToIsolate) */
   onSmartMatch?: () => void;
 }
 
@@ -23,8 +23,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
   excludeObjectId,
   onSmartMatch,
 }) => {
+  const { lang, t } = useI18n();
   const [tagDraft, setTagDraft] = useState("");
-  const hint = field.description;
+  const loc = getLocalizedFieldLabel(field, lang);
   const unit =
     (field.type === "number" || field.type === "slider") && field.unit
       ? field.unit
@@ -40,7 +41,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               rows={field.rows ?? 2}
               value={strVal}
               onChange={(e) => onChange(e.target.value)}
-              placeholder={field.placeholder}
+              placeholder={loc.placeholder}
               className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none resize-y"
             />
           );
@@ -50,7 +51,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             type="text"
             value={strVal}
             onChange={(e) => onChange(e.target.value)}
-            placeholder={field.placeholder}
+            placeholder={loc.placeholder}
             className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
           />
         );
@@ -62,7 +63,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
           <LatexField
             value={strVal}
             onChange={(v) => onChange(v)}
-            placeholder={field.placeholder}
+            placeholder={loc.placeholder}
           />
         );
       }
@@ -167,7 +168,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               />
             </button>
             <span className="text-xs text-slate-300">
-              {checked ? "已开启" : "已关闭"}
+              {checked ? t("boolOn") : t("boolOff")}
             </span>
           </label>
         );
@@ -175,13 +176,14 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
 
       case "select": {
         const strVal = typeof value === "string" ? value : "";
+        const opts = loc.options ?? field.options;
         return (
           <select
             value={strVal}
             onChange={(e) => onChange(e.target.value)}
             className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
           >
-            {field.options.map((opt) => (
+            {opts.map((opt) => (
               <option key={opt.value} value={opt.value} className="bg-[#131C31]">
                 {opt.label}
               </option>
@@ -195,11 +197,11 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
           Array.isArray(value) && value.length >= 2
             ? [Number(value[0]) || 0, Number(value[1]) || 0]
             : [0, 0];
-        const axisLabels = field.labels ?? ["X", "Y"];
+        const axisLabels = loc.labels ?? ["X", "Y"];
         const step = field.step ?? 0.1;
         return (
           <div className="grid grid-cols-2 gap-2">
-            {axisLabels.map((axis, idx) => (
+            {axisLabels.slice(0, 2).map((axis, idx) => (
               <div
                 key={axis}
                 className="flex items-center gap-1.5 rounded-lg bg-[#0B1120] border border-slate-400/20 px-2 py-1"
@@ -235,11 +237,15 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 Number(value[2]) || 1,
               ]
             : [-5, 5, 1];
-        const labels = field.labels ?? ["最小", "最大", "步长"];
+        const labels = loc.labels ?? [
+          t("range3Min"),
+          t("range3Max"),
+          t("range3Step"),
+        ];
         const defaultStep = field.step ?? 1;
         return (
           <div className="grid grid-cols-3 gap-1.5">
-            {labels.map((lbl, idx) => (
+            {labels.slice(0, 3).map((lbl, idx) => (
               <div key={lbl} className="space-y-0.5">
                 <span className="text-[10px] text-slate-500 block">{lbl}</span>
                 <input
@@ -264,7 +270,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
         const pair: [number, number] = hasRange
           ? [Number(value[0]) || 0, Number(value[1]) || 1]
           : [-3, 3];
-        const labels = field.labels ?? ["起点 x₁", "终点 x₂"];
+        const labels = loc.labels ?? [t("range2Start"), t("range2End")];
         return (
           <div className="space-y-1.5">
             <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
@@ -276,11 +282,11 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 }
                 className="accent-sky-400 rounded"
               />
-              <span>自定义绘制区间（不勾选则跟随坐标轴范围）</span>
+              <span>{t("range2CustomToggle")}</span>
             </label>
             {hasRange && (
               <div className="grid grid-cols-2 gap-2">
-                {labels.map((lbl, idx) => (
+                {labels.slice(0, 2).map((lbl, idx) => (
                   <div key={lbl} className="space-y-0.5">
                     <span className="text-[10px] text-slate-500 block">{lbl}</span>
                     <input
@@ -327,16 +333,13 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                     addTag();
                   }
                 }}
-                placeholder={
-                  field.itemPlaceholder ?? "输入需独立匹配的符号，如 x 或 ="
-                }
+                placeholder={loc.itemPlaceholder || t("stringListPlaceholder")}
                 className="flex-1 rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
               />
               <button
                 type="button"
                 onClick={addTag}
                 className="p-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/30 transition-colors"
-                title="添加隔离片段"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -352,7 +355,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                     {tag}
                     <button
                       type="button"
-                      onClick={() => onChange(tags.filter((t) => t !== tag))}
+                      onClick={() => onChange(tags.filter((item) => item !== tag))}
                       className="text-sky-300/70 hover:text-rose-300"
                     >
                       <X className="w-3 h-3" />
@@ -363,7 +366,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             )}
 
             <p className="text-[10px] text-slate-400 leading-relaxed">
-              小贴士：填写公式中的公共符号（如 <code className="font-mono text-sky-300">x</code>、<code className="font-mono text-sky-300">=</code>、<code className="font-mono text-sky-300">\sin</code>），可以让「公式平滑变形」自动对齐相同部分！
+              {t("stringListTip")}
             </p>
           </div>
         );
@@ -389,12 +392,14 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             value={strVal}
             onChange={(e) => {
               const nextVal = e.target.value;
-              onChange(nextVal === "" && field.allowEmpty ? undefined : nextVal);
+              onChange(nextVal === "" && field.allowEmpty ? "" : nextVal);
             }}
             className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
           >
             <option value="">
-              {field.allowEmpty ? "-- 不绑定（使用自由坐标） --" : "-- 请选择关联对象 --"}
+              {field.allowEmpty
+                ? t("objectRefEmptyOptional")
+                : t("objectRefEmptyRequired")}
             </option>
             {candidates.map((obj) => (
               <option key={obj.id} value={obj.id} className="bg-[#131C31]">
@@ -413,24 +418,23 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-medium text-slate-200">
-          {field.label}
-        </label>
+        <label className="text-xs font-medium text-slate-200">{loc.label}</label>
         {field.type === "stringList" && onSmartMatch && (
           <button
             type="button"
             onClick={onSmartMatch}
-            title="自动提取关联公式之间的公共 LaTeX 符号片段"
             className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 transition-colors"
           >
             <Sparkles className="w-3 h-3 text-amber-300" />
-            智能匹配
+            {t("smartMatchBtn")}
           </button>
         )}
       </div>
       {renderControl()}
-      {hint && field.type !== "stringList" && (
-        <p className="text-[11px] text-slate-400 leading-relaxed">{hint}</p>
+      {loc.description && field.type !== "stringList" && (
+        <p className="text-[11px] text-slate-400 leading-relaxed">
+          {loc.description}
+        </p>
       )}
     </div>
   );

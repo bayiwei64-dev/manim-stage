@@ -2,19 +2,19 @@
 export * from "./ir/types";
 export * from "./ir/schema";
 
-// Constants (color swatches, LaTeX snippets, easing & category labels)
+// Constants (color swatches, LaTeX snippets, easing & bilingual category labels)
 export * from "./constants";
 
-// Registry Pattern (12 Objects & 12 Animations)
+// Registry Pattern (14 Objects & 13 Animations)
 export * from "./registry/types";
 export * from "./registry";
 
-// 100x UX Helper Utilities
+// UX Helper Utilities
 export { autoIsolateLatexTokens } from "./helpers/latexTokens";
 export { computeTimelineSchedule } from "./helpers/timelineSchedule";
 export { getFrameBounds } from "./helpers/frameBounds";
 
-// Codegen, Expression Sanitizer, Validator, SourceMap
+// Codegen, Expression Sanitizer, Validator, Lifecycle & SourceMap
 export {
   ALLOWED_MATH_FUNCTIONS,
   sanitizeMathExpression,
@@ -34,7 +34,10 @@ export {
   sanitizeIdentifier,
   sanitizeSceneClassName,
 } from "./codegen/pyFormat";
-export { validateScene } from "./codegen/validator";
+export {
+  getActiveVisualObjectIdsAtEnd,
+  validateScene,
+} from "./codegen/validator";
 export type { ValidationResult } from "./codegen/validator";
 export { findLinesByNodeId, findSourceNodeByLine } from "./codegen/sourceMap";
 export { compileScene } from "./codegen/compiler";

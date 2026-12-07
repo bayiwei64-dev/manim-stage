@@ -6,6 +6,7 @@ import {
   autoIsolateLatexTokens,
   createDefaultAction,
   createDefaultObject,
+  getActiveVisualObjectIdsAtEnd,
   objectRegistry,
   type AnimationType,
   type MathTexObject,
@@ -16,7 +17,18 @@ import {
   type TimelineAction,
   type TimelineStep,
 } from "../core";
-import { DEFAULT_TEMPLATE_ID, getTemplateById } from "../templates";
+import {
+  DEFAULT_TEMPLATE_ID,
+  getLocalizedTemplate,
+} from "../templates";
+import {
+  getLocalizedAnimationMeta,
+  resolveInitialLanguage,
+  type Language,
+} from "../i18n/messages";
+import { migrateLegacyStorage } from "./storageMigration";
+
+migrateLegacyStorage();
 
 function cloneDocument(doc: SceneDocument): SceneDocument {
   return JSON.parse(JSON.stringify(doc)) as SceneDocument;
@@ -30,8 +42,14 @@ function getDefaultEntranceAnimation(type: ObjectType): AnimationType {
   return objectRegistry[type]?.defaultEntranceAnimation ?? "fade_in";
 }
 
+function isObjectNonVisual(type: ObjectType): boolean {
+  const desc = objectRegistry[type] as { isNonVisual?: boolean } | undefined;
+  return Boolean(desc?.isNonVisual);
+}
+
 function getInitialDocument(): SceneDocument {
-  const tpl = getTemplateById(DEFAULT_TEMPLATE_ID);
+  const initLang = resolveInitialLanguage();
+  const tpl = getLocalizedTemplate(DEFAULT_TEMPLATE_ID, initLang);
   if (tpl) {
     return cloneDocument(tpl.document);
   }
@@ -39,8 +57,8 @@ function getInitialDocument(): SceneDocument {
     schemaVersion: "1.0",
     meta: {
       id: "untitled-scene",
-      title: "未命名数学动画",
-      description: "新建空白场景",
+      title: initLang === "zh" ? "未命名数学动画" : "Untitled Math Animation",
+      description: initLang === "zh" ? "新建空白场景" : "Blank Manim scene",
     },
     settings: {
       sceneClassName: "GeneratedScene",
@@ -56,6 +74,7 @@ export interface AddObjectResult {
   objectId: string;
   stepId: string | null;
   actionId: string | null;
+  isNonVisual: boolean;
 }
 
 export interface DeriveFormulaResult {
@@ -70,16 +89,26 @@ export interface QuickAnimationResult {
   actionId: string;
 }
 
+export interface ClearStageResult {
+  added: boolean;
+  count: number;
+  stepId: string | null;
+}
+
 export interface SceneStoreState {
   document: SceneDocument;
 
   loadDocument: (doc: SceneDocument) => void;
-  loadTemplate: (templateId: string) => SceneDocument | null;
+  loadTemplate: (templateId: string, lang?: Language) => SceneDocument | null;
   updateMeta: (patch: Partial<SceneDocument["meta"]>) => void;
   updateSettings: (patch: Partial<SceneDocument["settings"]>) => void;
 
-  addObject: (type: ObjectType, autoAddTimelineStep?: boolean) => AddObjectResult;
-  duplicateObject: (objectId: string) => string | null;
+  addObject: (
+    type: ObjectType,
+    autoAddTimelineStep?: boolean,
+    lang?: Language
+  ) => AddObjectResult;
+  duplicateObject: (objectId: string, lang?: Language) => string | null;
   deleteObject: (objectId: string) => void;
   updateObjectMeta: (
     objectId: string,
@@ -96,11 +125,12 @@ export interface SceneStoreState {
   ) => void;
   reorderObjects: (fromIndex: number, toIndex: number) => void;
 
-  addPlayStep: (initial?: {
-    objectId: string;
-    type: AnimationType;
-  }) => { stepId: string; actionId: string | null };
-  addWaitStep: (duration?: number) => string;
+  addPlayStep: (
+    initial?: { objectId: string; type: AnimationType },
+    lang?: Language
+  ) => { stepId: string; actionId: string | null };
+  addWaitStep: (duration?: number, lang?: Language) => string;
+  addClearStageStep: (lang?: Language) => ClearStageResult;
   updateStep: (
     stepId: string,
     patch: { label?: string; disabled?: boolean; duration?: number }
@@ -108,7 +138,7 @@ export interface SceneStoreState {
   deleteStep: (stepId: string) => void;
   moveStep: (stepId: string, direction: "up" | "down") => void;
   reorderSteps: (fromIndex: number, toIndex: number) => void;
-  duplicateStep: (stepId: string) => string | null;
+  duplicateStep: (stepId: string, lang?: Language) => string | null;
 
   addActionToStep: (
     stepId: string,
@@ -130,11 +160,13 @@ export interface SceneStoreState {
 
   deriveNextFormulaStep: (
     sourceObjId: string,
-    newLatex: string
+    newLatex: string,
+    lang?: Language
   ) => DeriveFormulaResult | null;
   addQuickAnimationForObject: (
     objectId: string,
-    animType: AnimationType
+    animType: AnimationType,
+    lang?: Language
   ) => QuickAnimationResult | null;
 }
 
@@ -149,8 +181,8 @@ export const useSceneStore = create<SceneStoreState>()(
         });
       },
 
-      loadTemplate: (templateId) => {
-        const tpl = getTemplateById(templateId);
+      loadTemplate: (templateId, lang = resolveInitialLanguage()) => {
+        const tpl = getLocalizedTemplate(templateId, lang);
         if (!tpl) return null;
         const cloned = cloneDocument(tpl.document);
         set((state) => {
@@ -171,15 +203,17 @@ export const useSceneStore = create<SceneStoreState>()(
         });
       },
 
-      addObject: (type, autoAddTimelineStep = true) => {
+      addObject: (type, autoAddTimelineStep = true, lang = "zh") => {
         const existing = get().document.objects;
-        const created = createDefaultObject(type, existing);
+        const created = createDefaultObject(type, existing, lang);
+        const nonVisual = isObjectNonVisual(type);
         let stepId: string | null = null;
         let actionId: string | null = null;
 
         set((state) => {
           state.document.objects.push(created);
-          if (autoAddTimelineStep) {
+          // Non-visual controllers (e.g. ValueTracker) are active immediately and must NEVER get a FadeIn/Create step
+          if (autoAddTimelineStep && !nonVisual) {
             const animType = getDefaultEntranceAnimation(type);
             const action = createDefaultAction(
               animType,
@@ -190,7 +224,10 @@ export const useSceneStore = create<SceneStoreState>()(
             state.document.timeline.push({
               id: newStepId,
               kind: "play",
-              label: `出现 · ${created.name}`,
+              label:
+                lang === "en"
+                  ? `Appear · ${created.name}`
+                  : `出现 · ${created.name}`,
               actions: [action],
             });
             stepId = newStepId;
@@ -198,10 +235,10 @@ export const useSceneStore = create<SceneStoreState>()(
           }
         });
 
-        return { objectId: created.id, stepId, actionId };
+        return { objectId: created.id, stepId, actionId, isNonVisual: nonVisual };
       },
 
-      duplicateObject: (objectId) => {
+      duplicateObject: (objectId, lang = "zh") => {
         let newId: string | null = null;
         set((state) => {
           const idx = state.document.objects.findIndex((o) => o.id === objectId);
@@ -214,7 +251,8 @@ export const useSceneStore = create<SceneStoreState>()(
             suffix += 1;
           }
           copy.id = makeUid("obj");
-          copy.name = `${original.name} 副本`;
+          copy.name =
+            lang === "en" ? `${original.name} Copy` : `${original.name} 副本`;
           copy.varName = `${original.varName}_${suffix}`;
           if (copy.placement && copy.placement.mode === "coordinates") {
             copy.placement.x = Number((copy.placement.x + 0.6).toFixed(2));
@@ -232,7 +270,7 @@ export const useSceneStore = create<SceneStoreState>()(
             (o) => o.id !== objectId
           );
 
-          // Fix dangling placement & object references on remaining objects (v1 + v2 objects)
+          // Fix dangling placement & object references across all 14 object types
           for (const obj of state.document.objects) {
             if (
               obj.placement &&
@@ -242,22 +280,54 @@ export const useSceneStore = create<SceneStoreState>()(
               obj.placement = { mode: "coordinates", x: 0, y: 0 };
             }
 
-            const props = obj.props as Record<string, unknown>;
+            const props = obj.props as unknown as Record<string, unknown>;
             if (obj.type === "function_plot" && props.axesId === objectId) {
               props.axesId = "";
             }
             if (obj.type === "surrounding_rectangle" && props.targetId === objectId) {
               props.targetId = "";
             }
-            if (obj.type === "dot" && props.axesId === objectId) {
-              props.axesId = undefined;
-              props.dataCoords = undefined;
-              if (!obj.placement) {
-                obj.placement = { mode: "coordinates", x: 0, y: 0 };
-              }
-            }
             if (obj.type === "brace" && props.targetId === objectId) {
               props.targetId = "";
+            }
+            if (obj.type === "dot") {
+              if (props.axesId === objectId) {
+                props.axesId = "";
+                props.functionPlotId = "";
+                props.trackerId = "";
+                props.dataCoords = undefined;
+                if (!obj.placement) {
+                  obj.placement = { mode: "coordinates", x: 0, y: 0 };
+                }
+              }
+              if (props.functionPlotId === objectId) {
+                props.functionPlotId = "";
+              }
+              if (props.trackerId === objectId) {
+                props.trackerId = "";
+              }
+            }
+            if (obj.type === "line") {
+              if (props.axesId === objectId) {
+                props.axesId = "";
+              }
+              if (props.functionPlotId === objectId) {
+                props.functionPlotId = "";
+              }
+              if (props.trackerId === objectId) {
+                props.trackerId = "";
+              }
+            }
+            if (obj.type === "area") {
+              if (props.axesId === objectId) {
+                props.axesId = "";
+              }
+              if (props.functionPlotId === objectId) {
+                props.functionPlotId = "";
+              }
+              if (props.trackerId === objectId) {
+                props.trackerId = "";
+              }
             }
           }
 
@@ -302,7 +372,7 @@ export const useSceneStore = create<SceneStoreState>()(
         set((state) => {
           const obj = state.document.objects.find((o) => o.id === objectId);
           if (!obj) return;
-          (obj.props as Record<string, unknown>)[key] = value;
+          (obj.props as unknown as Record<string, unknown>)[key] = value;
         });
       },
 
@@ -331,7 +401,7 @@ export const useSceneStore = create<SceneStoreState>()(
         });
       },
 
-      addPlayStep: (initial) => {
+      addPlayStep: (initial, lang = "zh") => {
         const stepId = makeUid("step");
         let actionId: string | null = null;
         set((state) => {
@@ -343,32 +413,60 @@ export const useSceneStore = create<SceneStoreState>()(
             actionId = act.id;
           } else if (objects.length > 0) {
             const fallbackObj = objects[objects.length - 1];
-            const animType = getDefaultEntranceAnimation(fallbackObj.type);
+            const animType = isObjectNonVisual(fallbackObj.type)
+              ? "set_value"
+              : getDefaultEntranceAnimation(fallbackObj.type);
             const act = createDefaultAction(animType, fallbackObj.id, objects);
             actions.push(act);
             actionId = act.id;
           }
+          const num = state.document.timeline.length + 1;
           state.document.timeline.push({
             id: stepId,
             kind: "play",
-            label: `步骤 ${state.document.timeline.length + 1}`,
+            label: lang === "en" ? `Step ${num}` : `步骤 ${num}`,
             actions,
           });
         });
         return { stepId, actionId };
       },
 
-      addWaitStep: (duration = 1.0) => {
+      addWaitStep: (duration = 1.0, lang = "zh") => {
         const stepId = makeUid("wait");
         set((state) => {
           state.document.timeline.push({
             id: stepId,
             kind: "wait",
-            label: "停顿留白",
+            label: lang === "en" ? "Pause" : "停顿留白",
             duration,
           });
         });
         return stepId;
+      },
+
+      addClearStageStep: (lang = "zh") => {
+        const activeIds = getActiveVisualObjectIdsAtEnd(get().document);
+        if (activeIds.length === 0) {
+          return { added: false, count: 0, stepId: null };
+        }
+        const stepId = makeUid("step");
+        set((state) => {
+          const actions: TimelineAction[] = activeIds.map((objId) => ({
+            id: makeUid("act"),
+            objectId: objId,
+            type: "fade_out",
+            runTime: 0.7,
+            easing: "smooth",
+            params: { shift: "NONE", shiftDistance: 0.5 },
+          }));
+          state.document.timeline.push({
+            id: stepId,
+            kind: "play",
+            label: lang === "en" ? "Clear Stage" : "清场退场",
+            actions,
+          });
+        });
+        return { added: true, count: activeIds.length, stepId };
       },
 
       updateStep: (stepId, patch) => {
@@ -419,7 +517,7 @@ export const useSceneStore = create<SceneStoreState>()(
         });
       },
 
-      duplicateStep: (stepId) => {
+      duplicateStep: (stepId, lang = "zh") => {
         let newStepId: string | null = null;
         set((state) => {
           const idx = state.document.timeline.findIndex((s) => s.id === stepId);
@@ -428,7 +526,8 @@ export const useSceneStore = create<SceneStoreState>()(
           const copy = JSON.parse(JSON.stringify(original)) as TimelineStep;
           copy.id = makeUid(copy.kind === "wait" ? "wait" : "step");
           if (copy.label) {
-            copy.label = `${copy.label} 副本`;
+            copy.label =
+              lang === "en" ? `${copy.label} Copy` : `${copy.label} 副本`;
           }
           if (copy.kind === "play") {
             copy.actions = copy.actions.map((act) => ({
@@ -503,7 +602,7 @@ export const useSceneStore = create<SceneStoreState>()(
         });
       },
 
-      deriveNextFormulaStep: (sourceObjId, newLatex) => {
+      deriveNextFormulaStep: (sourceObjId, newLatex, lang = "zh") => {
         const trimmedLatex = newLatex.trim();
         if (!trimmedLatex) return null;
 
@@ -523,12 +622,12 @@ export const useSceneStore = create<SceneStoreState>()(
             ...autoTokens,
             ...source.props.substringsToIsolate,
           ]);
-          const mergedTokens = Array.from(mergedSet).filter((t) => t.trim().length > 0);
+          const mergedTokens = Array.from(mergedSet).filter(
+            (tok) => tok.trim().length > 0
+          );
 
-          // Sync substringsToIsolate on source formula
           source.props.substringsToIsolate = mergedTokens;
 
-          // Generate clean unique name & Python varName for derived formula
           const usedVars = new Set(state.document.objects.map((o) => o.varName));
           const usedNames = new Set(state.document.objects.map((o) => o.name));
           const baseVar = source.varName.replace(/_\d+$/, "");
@@ -536,12 +635,19 @@ export const useSceneStore = create<SceneStoreState>()(
           while (usedVars.has(`${baseVar}_${varNum}`)) {
             varNum += 1;
           }
-          const cleanBaseName = source.name.replace(/\s*·\s*推导\s*\d*$/, "");
+          const cleanBaseName = source.name.replace(
+            /\s*·\s*(推导|Step)\s*\d*$/i,
+            ""
+          );
           let stepLabelNum = 1;
-          let candidateName = `${cleanBaseName} · 推导 ${stepLabelNum}`;
+          const buildName = (n: number) =>
+            lang === "en"
+              ? `${cleanBaseName} · Step ${n}`
+              : `${cleanBaseName} · 推导 ${n}`;
+          let candidateName = buildName(stepLabelNum);
           while (usedNames.has(candidateName)) {
             stepLabelNum += 1;
-            candidateName = `${cleanBaseName} · 推导 ${stepLabelNum}`;
+            candidateName = buildName(stepLabelNum);
           }
 
           const newObj: MathTexObject = {
@@ -562,7 +668,6 @@ export const useSceneStore = create<SceneStoreState>()(
 
           state.document.objects.splice(sourceIdx + 1, 0, newObj);
 
-          // Find last timeline step referencing sourceObjId so the morph happens right after it
           let insertAfterIdx = -1;
           for (let i = 0; i < state.document.timeline.length; i++) {
             const st = state.document.timeline[i];
@@ -592,7 +697,10 @@ export const useSceneStore = create<SceneStoreState>()(
           const morphStep: TimelineStep = {
             id: newStepId,
             kind: "play",
-            label: `公式变形 · ${newObj.name}`,
+            label:
+              lang === "en"
+                ? `Morph · ${newObj.name}`
+                : `公式变形 · ${newObj.name}`,
             actions: [morphAction],
           };
 
@@ -613,11 +721,15 @@ export const useSceneStore = create<SceneStoreState>()(
         return result;
       },
 
-      addQuickAnimationForObject: (objectId, animType) => {
+      addQuickAnimationForObject: (objectId, animType, lang = "zh") => {
         let result: QuickAnimationResult | null = null;
         set((state) => {
           const obj = state.document.objects.find((o) => o.id === objectId);
           if (!obj) return;
+          const nonVisual = isObjectNonVisual(obj.type);
+          if (nonVisual && animType !== "set_value") return;
+          if (!nonVisual && animType === "set_value") return;
+
           const animDesc = animationRegistry[animType];
           if (
             animDesc?.allowedObjectTypes &&
@@ -631,10 +743,11 @@ export const useSceneStore = create<SceneStoreState>()(
             state.document.objects as SceneObject[]
           );
           const stepId = makeUid("step");
+          const { displayName } = getLocalizedAnimationMeta(animDesc, lang);
           state.document.timeline.push({
             id: stepId,
             kind: "play",
-            label: `${animDesc?.displayName ?? animType} · ${obj.name}`,
+            label: `${displayName || animType} · ${obj.name}`,
             actions: [action],
           });
           result = { stepId, actionId: action.id };
@@ -649,8 +762,7 @@ export const useSceneStore = create<SceneStoreState>()(
   )
 );
 
-// Coalesced drag undo helpers: pauses Zundo tracking during high-frequency canvas drags
-// and records exactly 1 clean pre-drag undo snapshot on resume if the document changed.
+// Coalesced drag undo helpers
 let pausedDragSnapshot: { document: SceneDocument } | null = null;
 
 export function pauseUndo(): void {

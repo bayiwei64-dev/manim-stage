@@ -8,6 +8,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { compileScene } from "./core";
+import { getLocalizedDiagnostic, useI18n } from "./i18n";
 import { useSceneStore } from "./store/useSceneStore";
 import { useWorkbenchStore } from "./store/useWorkbenchStore";
 import { TopBar } from "./components/TopBar/TopBar";
@@ -19,6 +20,7 @@ import { EnvDoctorModal } from "./components/Modals/EnvDoctorModal";
 import { TemplateGalleryModal } from "./components/Modals/TemplateGalleryModal";
 import { ProjectsModal } from "./components/Modals/ProjectsModal";
 import { ShortcutsModal } from "./components/Modals/ShortcutsModal";
+import { PlaygroundModal } from "./components/Modals/PlaygroundModal";
 
 const DEFAULT_LEFT_WIDTH = 264;
 const DEFAULT_RIGHT_WIDTH = 332;
@@ -34,11 +36,13 @@ function isEditableElement(target: EventTarget | null): boolean {
 }
 
 export const App: React.FC = () => {
+  const { lang, t } = useI18n();
   const document = useSceneStore((s) => s.document);
   const duplicateObject = useSceneStore((s) => s.duplicateObject);
   const deleteObject = useSceneStore((s) => s.deleteObject);
 
   const {
+    isPlayground,
     selection,
     codeEditUnlocked,
     customCode,
@@ -51,7 +55,6 @@ export const App: React.FC = () => {
     shortcutsModalOpen,
     checkEnv,
     startRender,
-    exportGif,
     selectObject,
     selectAction,
     selectStep,
@@ -62,13 +65,13 @@ export const App: React.FC = () => {
     setTemplateGalleryOpen,
     setProjectsModalOpen,
     setEnvModalOpen,
+    setPlaygroundModalOpen,
     dismissOnboarding,
     toast,
     dismissToast,
     showToast,
   } = useWorkbenchStore();
 
-  // Resizable panel dimensions
   const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT_WIDTH);
   const [rightWidth, setRightWidth] = useState(DEFAULT_RIGHT_WIDTH);
   const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT);
@@ -76,7 +79,6 @@ export const App: React.FC = () => {
     "left" | "right" | "timeline" | null
   >(null);
 
-  // Compile SceneDocument -> deterministic Manim CE Python + sourceMap + diagnostics
   const compiled = useMemo(
     () =>
       compileScene(document, {
@@ -101,6 +103,11 @@ export const App: React.FC = () => {
   }, []);
 
   const handleTriggerRender = useCallback(() => {
+    if (isPlayground) {
+      setPlaygroundModalOpen(true);
+      return;
+    }
+
     if (!codeEditUnlocked && compiled.hasErrors) {
       const firstErr = compiled.diagnostics.find((d) => d.severity === "error");
       if (firstErr) {
@@ -111,9 +118,14 @@ export const App: React.FC = () => {
         } else if (firstErr.stepId) {
           selectStep(firstErr.stepId);
         }
-        showToast(`无法渲染：${firstErr.message}`, "error");
+        showToast(
+          t("toastCompileError", {
+            message: getLocalizedDiagnostic(firstErr, lang),
+          }),
+          "error"
+        );
       } else {
-        showToast("当前场景存在配置错误，请先修正右侧面板红字提示", "error");
+        showToast(t("toastFixErrorsFirst"), "error");
       }
       return;
     }
@@ -127,9 +139,12 @@ export const App: React.FC = () => {
       sceneClassName: document.settings.sceneClassName,
       aspectRatio: document.settings.aspectRatio,
       outputFormat: "mp4",
+      transparent: false,
       requiresLatex,
     });
   }, [
+    isPlayground,
+    setPlaygroundModalOpen,
     codeEditUnlocked,
     compiled.hasErrors,
     compiled.diagnostics,
@@ -142,47 +157,14 @@ export const App: React.FC = () => {
     selectStep,
     showToast,
     startRender,
+    lang,
+    t,
   ]);
 
-  const handleExportGif = useCallback(() => {
-    if (!codeEditUnlocked && compiled.hasErrors) {
-      showToast("场景存在配置错误，请先修正后再导出 GIF", "error");
-      return;
-    }
-    const requiresLatex = codeEditUnlocked
-      ? /\b(MathTex|Tex)\s*\(/.test(effectiveCode)
-      : compiled.requiresLatex;
-    const safeName = (
-      document.meta.title ||
-      document.settings.sceneClassName ||
-      "animation"
-    )
-      .replace(/[\\/:*?"<>|]/g, "_")
-      .trim();
-
-    void exportGif({
-      code: effectiveCode,
-      sceneClassName: document.settings.sceneClassName,
-      aspectRatio: document.settings.aspectRatio,
-      requiresLatex,
-      filename: `${safeName || "animation"}.gif`,
-    });
-  }, [
-    codeEditUnlocked,
-    compiled.hasErrors,
-    compiled.requiresLatex,
-    effectiveCode,
-    document.meta.title,
-    document.settings.sceneClassName,
-    document.settings.aspectRatio,
-    exportGif,
-    showToast,
-  ]);
-
-  // Debounced Auto-Render (1200ms) when autoRender is ON and code changes cleanly
+  // Debounced Auto-Render (disabled in Playground mode)
   const lastAutoTriggeredCodeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!autoRender) {
+    if (!autoRender || isPlayground) {
       lastAutoTriggeredCodeRef.current = null;
       return;
     }
@@ -199,6 +181,7 @@ export const App: React.FC = () => {
     return () => clearTimeout(timer);
   }, [
     autoRender,
+    isPlayground,
     effectiveCode,
     lastRenderedCode,
     isRendering,
@@ -220,14 +203,11 @@ export const App: React.FC = () => {
 
       const onMove = (ev: PointerEvent) => {
         if (which === "left") {
-          const next = Math.max(220, Math.min(360, startLeft + (ev.clientX - startX)));
-          setLeftWidth(next);
+          setLeftWidth(Math.max(220, Math.min(360, startLeft + (ev.clientX - startX))));
         } else if (which === "right") {
-          const next = Math.max(280, Math.min(440, startRight - (ev.clientX - startX)));
-          setRightWidth(next);
+          setRightWidth(Math.max(280, Math.min(440, startRight - (ev.clientX - startX))));
         } else {
-          const next = Math.max(170, Math.min(340, startTimeline - (ev.clientY - startY)));
-          setTimelineHeight(next);
+          setTimelineHeight(Math.max(170, Math.min(340, startTimeline - (ev.clientY - startY))));
         }
       };
 
@@ -259,6 +239,7 @@ export const App: React.FC = () => {
         setTemplateGalleryOpen(false);
         setProjectsModalOpen(false);
         setEnvModalOpen(false);
+        setPlaygroundModalOpen(false);
         return;
       }
 
@@ -279,10 +260,10 @@ export const App: React.FC = () => {
       if (mod && keyLower === "d") {
         if (selection.kind === "object") {
           e.preventDefault();
-          const copyId = duplicateObject(selection.objectId);
+          const copyId = duplicateObject(selection.objectId, lang);
           if (copyId) {
             selectObject(copyId);
-            showToast("已复制选中对象 (Ctrl+D)", "info");
+            showToast(t("toastDuplicatedObject"), "info");
           }
         }
         return;
@@ -303,7 +284,7 @@ export const App: React.FC = () => {
             } else {
               selectSettings();
             }
-            showToast(`已删除对象「${target.name}」`, "info");
+            showToast(t("toastDeletedObject", { name: target.name }), "info");
           }
         }
         return;
@@ -341,7 +322,10 @@ export const App: React.FC = () => {
     setTemplateGalleryOpen,
     setProjectsModalOpen,
     setEnvModalOpen,
+    setPlaygroundModalOpen,
     showToast,
+    lang,
+    t,
   ]);
 
   return (
@@ -354,12 +338,11 @@ export const App: React.FC = () => {
           : ""
       }`}
     >
-      {/* Top Bar */}
+      {/* Slimmed-Down Bilingual Top Bar */}
       <TopBar
         compiled={compiled}
         effectiveCode={effectiveCode}
         onTriggerRender={handleTriggerRender}
-        onExportGif={handleExportGif}
       />
 
       {/* Subtle Dismissible Beginner Quick-Guide Banner */}
@@ -368,12 +351,8 @@ export const App: React.FC = () => {
           <div className="flex items-center gap-2 text-slate-200 min-w-0">
             <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
             <span className="truncate">
-              <strong className="text-sky-300">新手 3 步上手：</strong>
-              直接拖拽画布调位置 → 选中公式点「✨ 推导下一步」→ 按{" "}
-              <kbd className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-slate-800 border border-slate-600 text-sky-200">
-                Ctrl+Enter
-              </kbd>{" "}
-              渲染视频
+              <strong className="text-sky-300">{t("onboardingPrefix")}</strong>{" "}
+              {t("onboardingBody")}
             </span>
           </div>
           <button
@@ -381,14 +360,14 @@ export const App: React.FC = () => {
             onClick={dismissOnboarding}
             className="shrink-0 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors"
           >
-            我知道了
+            {t("onboardingDismiss")}
           </button>
         </div>
       )}
 
       {/* Main Resizable 4-Pane Workbench */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Pane: Block Library + Scene Outliner */}
+        {/* Left Pane: 14-Block Library + Scene Outliner */}
         {!focusMode && (
           <>
             <LeftSidebar compiled={compiled} width={leftWidth} />
@@ -397,7 +376,6 @@ export const App: React.FC = () => {
               aria-orientation="vertical"
               onPointerDown={beginResize("left")}
               onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-              title="拖拽调整左侧栏宽度（双击恢复默认）"
               className={`studio-resizer-x ${
                 activeResize === "left" ? "studio-resizer-active" : ""
               }`}
@@ -418,7 +396,6 @@ export const App: React.FC = () => {
             aria-orientation="horizontal"
             onPointerDown={beginResize("timeline")}
             onDoubleClick={() => setTimelineHeight(DEFAULT_TIMELINE_HEIGHT)}
-            title="拖拽调整底部时间轴高度（双击恢复默认）"
             className={`studio-resizer-y ${
               activeResize === "timeline" ? "studio-resizer-active" : ""
             }`}
@@ -440,7 +417,6 @@ export const App: React.FC = () => {
               aria-orientation="vertical"
               onPointerDown={beginResize("right")}
               onDoubleClick={() => setRightWidth(DEFAULT_RIGHT_WIDTH)}
-              title="拖拽调整属性面板宽度（双击恢复默认）"
               className={`studio-resizer-x ${
                 activeResize === "right" ? "studio-resizer-active" : ""
               }`}
@@ -455,6 +431,7 @@ export const App: React.FC = () => {
       <TemplateGalleryModal />
       <ProjectsModal />
       <ShortcutsModal />
+      <PlaygroundModal effectiveCode={effectiveCode} />
 
       {/* Non-intrusive Toast Notification */}
       {toast && (

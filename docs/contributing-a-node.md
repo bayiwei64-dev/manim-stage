@@ -1,136 +1,101 @@
-# 5 分钟新增一个 Manim 积木（Object / Animation）
+# Adding a Manim Node in 5 Minutes / 5 分钟新增一个 Manim 积木
 
-Manim Studio 采用 **Registry Pattern（注册表驱动架构）**。  
-无论是新增一种 Manim 图形对象（如 `Dot`、`Line`、`Polygon`），还是新增一种动画效果（如 `Flash`、`GrowFromCenter`），你都**无需修改右侧属性面板（Inspector）或编译器核心主流程**——只需编写 **1 个 Descriptor 描述文件**并注册即可！
-
-下面以新增一个「**点（Dot）**」对象积木和「**闪光强调（Flash）**」动画积木为例，带你 5 分钟完成扩展。
+**ManimStage** (`2.1.0`) is driven by a **Registry Pattern**.  
+To add a new Manim object (such as `Polygon`, `Sector`, `Angle`) or animation (such as `Flash`, `Wiggle`), you do **not** need to modify the Inspector form engine or the core Compiler loop — just create **1 Descriptor file** and register it!
 
 ---
 
-## 第一部分：新增一个 Manim 对象（以 `Dot` 为例）
+## Part 1: Adding a New Manim Object (Example: `Star`)
 
-### 第 1 步：扩展 IR 类型与 Zod Schema
+### Step 1: Extend Scene IR Types & Schemas
 
-1. 在 `frontend/src/core/ir/types.ts` 中：
-   - 将 `"dot"` 加入 `ObjectType` 联合类型；
-   - 定义 `DotProps` 接口与 `DotObject` 类型并加入 `SceneObject` 联合类型：
+1. Add `"star"` to `ObjectType`, define `StarProps` & `StarObject`, and add it to `SceneObject` in `frontend/src/core/ir/types.ts`:
 
 ```ts
-export interface DotProps {
-  radius: number;
+export interface StarProps {
+  n: number;
+  outerRadius: number;
+  fillOpacity: number;
+  strokeWidth: number;
 }
 
-export type DotObject = SceneObjectBase<"dot", DotProps>;
+export type StarObject = SceneObjectBase<"star", StarProps>;
 ```
 
-2. 在 `frontend/src/core/ir/schema.ts` 中添加对应的 Zod Schema（同步更新 `schema/scene.v1.schema.json`）：
+2. Add `starPropsSchema` and `starObjectSchema` to `frontend/src/core/ir/schema.ts`, and mirror the definition in `schema/scene.v1.schema.json`.
 
-```ts
-export const dotPropsSchema = z.object({
-  radius: z.number().finite().positive().max(2),
-});
+### Step 2: Create the Descriptor File
 
-export const dotObjectSchema = z.object({
-  ...baseObjectFields,
-  type: z.literal("dot"),
-  props: dotPropsSchema,
-});
-```
-
-### 第 2 步：创建 Descriptor 文件
-
-新建 `frontend/src/core/registry/objects/dot.ts`：
+Create `frontend/src/core/registry/objects/star.ts` (including both Chinese and English metadata for full bilingual UI support):
 
 ```ts
 import { emitPlacementSuffix, pyNumber, pyString } from "../../codegen/pyFormat";
-import { dotPropsSchema } from "../../ir/schema";
-import type { DotProps } from "../../ir/types";
+import { starPropsSchema } from "../../ir/schema";
+import type { StarProps } from "../../ir/types";
 import type { ObjectDescriptor } from "../types";
 
-export const dotDescriptor: ObjectDescriptor<"dot", DotProps> = {
-  type: "dot",
-  displayName: "标点 (Dot)",
-  description: "用于标记关键坐标点、交点或圆心",
+export const starDescriptor: ObjectDescriptor<"star", StarProps> = {
+  type: "star",
+  displayName: "星形",
+  displayNameEn: "Star",
+  description: "可自定义角数与外半径的矢量星形",
+  descriptionEn: "Customizable multi-point vector star polygon",
   category: "geometry", // "math" | "graph" | "geometry" | "annotation"
-  icon: "CircleDot",    // Lucide 图标名
-  requiresLatex: false, // 若需 LaTeX 可填 true 或 (props) => boolean
+  icon: "Star",         // Lucide icon name
+  isNonVisual: false,   // Set true only for controllers like ValueTracker
+  requiresLatex: false, // boolean | ((props) => boolean)
   supportsPlacement: true,
-  emitTiming: "top",    // 若需跟随目标实时位置（如高亮框）可设为 "lazy"
-  defaultNamePrefix: "标点",
-  defaultVarPrefix: "dot",
+  emitTiming: "top",    // Use "lazy" for target-hugging annotations (Brace, SurroundingRectangle)
+  defaultNamePrefix: "星形",
+  defaultNamePrefixEn: "Star",
+  defaultVarPrefix: "star",
   defaultColor: "#FACC15",
   defaultPlacement: { mode: "coordinates", x: 0, y: 0 },
-  defaultEntranceAnimation: "fade_in",
-  propsSchema: dotPropsSchema,
+  defaultEntranceAnimation: "create",
+  propsSchema: starPropsSchema,
   defaultProps: {
-    radius: 0.12,
+    n: 5,
+    outerRadius: 1.2,
+    fillOpacity: 0.25,
+    strokeWidth: 4,
   },
-  // 右侧属性面板会自动根据此配置渲染表单控件！
+  // The Right Inspector renders these controls automatically in EN & ZH!
   inspectorFields: [
-    {
-      key: "radius",
-      type: "slider",
-      label: "点半径",
-      min: 0.04,
-      max: 0.6,
-      step: 0.02,
-    },
+    { key: "n", type: "slider", label: "角数", labelEn: "Points", min: 3, max: 12, step: 1 },
+    { key: "outerRadius", type: "slider", label: "外半径", labelEn: "Outer Radius", min: 0.3, max: 4, step: 0.1 },
+    { key: "fillOpacity", type: "slider", label: "填充透明度", labelEn: "Fill Opacity", min: 0, max: 1, step: 0.05 },
+    { key: "strokeWidth", type: "slider", label: "描边宽度", labelEn: "Stroke Width", min: 0, max: 12, step: 0.5 },
   ],
-  // 声明依赖的其他对象 ID（用于拓扑排序）
   getDependencies: (obj) =>
     obj.placement?.mode === "next_to" && obj.placement.targetId
       ? [obj.placement.targetId]
       : [],
-  // 确定性输出标准 Manim CE Python 代码行（不带缩进，编译器自动处理缩进与 SourceMap）
   emitConstruction: (obj, ctx) => {
     const args = [
-      `radius=${pyNumber(obj.props.radius)}`,
+      `n=${pyNumber(obj.props.n)}`,
+      `outer_radius=${pyNumber(obj.props.outerRadius)}`,
       `color=${pyString(obj.style.color)}`,
+      `fill_opacity=${pyNumber(obj.props.fillOpacity * obj.style.opacity)}`,
+      `stroke_width=${pyNumber(obj.props.strokeWidth)}`,
     ];
-    const lines = [`${ctx.varName} = Dot(${args.join(", ")})`];
-
-    if (obj.style.opacity < 1) {
-      lines.push(`${ctx.varName}.set_opacity(${pyNumber(obj.style.opacity)})`);
-    }
-
+    const lines = [`${ctx.varName} = Star(${args.join(", ")})`];
     const placement = emitPlacementSuffix(obj.placement, ctx.resolveVarName);
-    if (placement) {
-      lines.push(`${ctx.varName}${placement}`);
-    }
+    if (placement) lines.push(`${ctx.varName}${placement}`);
     return lines;
   },
 };
 ```
 
-### 第 3 步：在注册表中挂载
+### Step 3: Register It
 
-打开 `frontend/src/core/registry/index.ts`，导入 `dotDescriptor` 并加入到 `objectRegistry` 与 `OBJECT_LIST` 中：
-
-```ts
-export const objectRegistry = {
-  // ...已有对象
-  dot: dotDescriptor,
-};
-
-export const OBJECT_LIST = [
-  // ...已有对象
-  dotDescriptor,
-];
-```
-
-**完成！** 左侧积木库、对象新建逻辑、右侧属性面板、Live `.py` 源码生成、双向 SourceMap 高亮全部自动生效！
+Import `starDescriptor` in `frontend/src/core/registry/index.ts` and add it to `objectRegistry` and `OBJECT_LIST`. Left Sidebar, Right Inspector, Live `.py` codegen, and out-of-band `SourceMap` highlighting activate automatically!
 
 ---
 
-## 第二部分：新增一个 Manim 动画（以 `Flash` 为例）
+## Part 2: Adding a New Manim Animation (Example: `Flash`)
 
-### 第 1 步：将 `"flash"` 加入 `AnimationType` 与 `animationTypeSchema`
-
-分别更新 `frontend/src/core/ir/types.ts` 和 `frontend/src/core/ir/schema.ts`。
-
-### 第 2 步：创建 Animation Descriptor
-
-新建 `frontend/src/core/registry/animations/flash.ts`：
+1. Add `"flash"` to `AnimationType` (`ir/types.ts`), `animationTypeSchema` (`ir/schema.ts`), and `schema/scene.v1.schema.json`.
+2. Create `frontend/src/core/registry/animations/flash.ts`:
 
 ```ts
 import { pyNumber, pyString } from "../../codegen/pyFormat";
@@ -139,58 +104,41 @@ import type { AnimationDescriptor } from "../types";
 export const flashDescriptor: AnimationDescriptor<"flash"> = {
   type: "flash",
   displayName: "星芒闪烁",
+  displayNameEn: "Flash",
   description: "以放射状光线短促闪烁强调对象位置",
+  descriptionEn: "Radiate crisp burst lines around an object for emphasis",
   category: "emphasis",      // "entrance" | "morph" | "emphasis" | "motion" | "exit"
   icon: "Sparkles",
   lifecycleEffect: "keep",   // "enter" | "keep" | "morph_replace" | "exit"
   defaultRunTime: 0.8,
   defaultEasing: "smooth",
-  defaultParams: {
-    color: "#FACC15",
-    lineLength: 0.25,
-  },
+  defaultParams: { color: "#FACC15", lineLength: 0.25 },
   inspectorFields: [
-    { key: "color", type: "color", label: "闪烁颜色" },
-    {
-      key: "lineLength",
-      type: "slider",
-      label: "光芒长度",
-      min: 0.1,
-      max: 1.0,
-      step: 0.05,
-    },
+    { key: "color", type: "color", label: "闪烁颜色", labelEn: "Flash Color" },
+    { key: "lineLength", type: "slider", label: "光芒长度", labelEn: "Line Length", min: 0.1, max: 1.0, step: 0.05 },
   ],
   emitAnimation: (action, ctx) => {
-    const color =
-      typeof action.params.color === "string" ? action.params.color : "#FACC15";
-    const lineLength =
-      typeof action.params.lineLength === "number" ? action.params.lineLength : 0.25;
-
-    const args = [
-      ctx.targetVarName,
-      `color=${pyString(color)}`,
-      `line_length=${pyNumber(lineLength)}`,
-      ...ctx.extraKwargs, // 当同步骤并行动画时长/缓动不同时，编译器自动注入 run_time / rate_func
-    ];
-    return `Flash(${args.join(", ")})`;
+    const color = typeof action.params.color === "string" ? action.params.color : "#FACC15";
+    const lineLength = typeof action.params.lineLength === "number" ? action.params.lineLength : 0.25;
+    return `Flash(${[ctx.targetVarName, `color=${pyString(color)}`, `line_length=${pyNumber(lineLength)}`, ...ctx.extraKwargs].join(", ")})`;
   },
 };
 ```
 
-### 第 3 步：注册并编写单元测试
-
-1. 在 `frontend/src/core/registry/index.ts` 中将 `flashDescriptor` 加入 `animationRegistry` 与 `ANIMATION_LIST`。
-2. 在 `frontend/tests/compiler.test.ts` 中补充测试用例，运行 `npm test` 验证生成代码与 `sourceMap` 均无误即可！
+3. Register `flashDescriptor` in `frontend/src/core/registry/index.ts`, add a unit test in `frontend/tests/compiler.test.ts`, and run `cd frontend && npm test`.
 
 ---
 
-## Descriptor 关键字段速查
+## Descriptor Quick Reference
 
-| 字段 | 适用 | 说明 |
+| Field | Scope | Purpose |
 | :--- | :--- | :--- |
-| `requiresLatex` | Object | `true`、`false` 或 `(props) => boolean`（如 `Axes` 仅在 `includeNumbers: true` 时依赖 LaTeX） |
-| `supportsPlacement` | Object | 设为 `true` 时右侧面板自动显示「自由坐标 / 九宫格边缘 / 相对定位」布局控件 |
-| `emitTiming` | Object | `"top"` 在 `# Objects` 顶部声明；`"lazy"` 在首次引用它的时间轴步骤前声明（适合 `SurroundingRectangle`） |
-| `lifecycleEffect` | Animation | 控制生命周期校验器状态转移：`UNBORN -> ACTIVE -> REPLACED \| EXITED` |
-| `allowedObjectTypes` | Animation | 限制动画仅对特定对象类型可用（例如 `TransformMatchingTex` 仅限 `["math_tex"]`） |
-| `ctx.extraKwargs` | Animation | 并行步骤中各动画时长/缓动不一致时自动包含 `run_time=...`、`rate_func=...`；对 `.animate` 链式语法需传入 `.animate(...extraKwargs)` |
+| `isNonVisual` | Object | `true` for parameter controllers like `ValueTracker` (excluded from canvas, Clear Stage, and visual animations) |
+| `requiresLatex` | Object | `true`, `false`, or `(props) => boolean` (e.g. `Axes`, `NumberLine`, `Brace`) |
+| `supportsPlacement` | Object | Shows Free Coordinates / 3×3 Edge / `next_to` controls in Inspector |
+| `emitTiming` | Object | `"top"` declares under `# Objects`; `"lazy"` declares right before its first referencing timeline step |
+| `ctx.markUsesNumpy()` | Object | Conditionally adds `import numpy as np` only when actually used |
+| `ctx.markNeedsTangentHelper()` | Object | Conditionally emits `_build_tangent_line(...)` once when dynamic tangent lines are present |
+| `lifecycleEffect` | Animation | Drives lifecycle validation (`UNBORN -> ACTIVE -> REPLACED \| EXITED`) |
+| `allowedObjectTypes` | Animation | Restricts an animation to specific object types (e.g. `set_value` -> `["value_tracker"]`) |
+| `ctx.extraKwargs` | Animation | Per-action `run_time`/`rate_func` when parallel step actions have heterogeneous timing |

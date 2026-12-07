@@ -6,6 +6,7 @@ import {
   autoIsolateLatexTokens,
   type MathTexObject,
 } from "../../core";
+import { getLocalizedLatexSnippet, useI18n } from "../../i18n";
 
 interface FormulaDeriveWizardProps {
   sourceObject: MathTexObject;
@@ -13,7 +14,10 @@ interface FormulaDeriveWizardProps {
   onCancel: () => void;
 }
 
-function renderKatexSafe(tex: string): { ok: true; html: string } | { ok: false; error: string } {
+function renderKatexSafe(
+  tex: string,
+  fallbackError: string
+): { ok: true; html: string } | { ok: false; error: string } {
   const trimmed = tex.trim();
   if (!trimmed) return { ok: true, html: "" };
   try {
@@ -31,7 +35,7 @@ function renderKatexSafe(tex: string): { ok: true; html: string } | { ok: false;
       error:
         err instanceof Error
           ? err.message.replace(/^KaTeX parse error:\s*/i, "")
-          : "LaTeX 语法待补全",
+          : fallbackError,
     };
   }
 }
@@ -41,14 +45,18 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
   onConfirm,
   onCancel,
 }) => {
+  const { lang, t } = useI18n();
   const [nextLatex, setNextLatex] = useState<string>(sourceObject.props.latex);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const sourcePreview = useMemo(
-    () => renderKatexSafe(sourceObject.props.latex),
-    [sourceObject.props.latex]
+    () => renderKatexSafe(sourceObject.props.latex, t("latexIncomplete")),
+    [sourceObject.props.latex, t]
   );
-  const nextPreview = useMemo(() => renderKatexSafe(nextLatex), [nextLatex]);
+  const nextPreview = useMemo(
+    () => renderKatexSafe(nextLatex, t("latexIncomplete")),
+    [nextLatex, t]
+  );
 
   const sharedTokens = useMemo(
     () => autoIsolateLatexTokens(sourceObject.props.latex, nextLatex),
@@ -80,13 +88,13 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
           <Sparkles className="w-4 h-4 text-amber-300" />
-          <span>1 键公式推导（平滑变形）</span>
+          <span>{t("deriveWizardTitle")}</span>
         </div>
         <button
           type="button"
           onClick={onCancel}
           className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors"
-          title="收起推导向导"
+          title={t("closeBtn")}
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -95,7 +103,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
       {/* Original formula */}
       <div className="rounded-xl bg-[#080D1A] border border-slate-400/15 px-3 py-2 space-y-1">
         <div className="text-[10px] text-slate-400">
-          原公式（{sourceObject.name}）
+          {t("deriveOriginalLabel", { name: sourceObject.name })}
         </div>
         {sourcePreview.ok && sourcePreview.html ? (
           <div
@@ -116,7 +124,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
       {/* Next formula input */}
       <div className="space-y-1.5">
         <label className="text-[11px] font-medium text-slate-200 block">
-          新一步公式（修改或化简下方 LaTeX）
+          {t("deriveNextLabel")}
         </label>
         <textarea
           ref={textareaRef}
@@ -124,34 +132,37 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
           value={nextLatex}
           onChange={(e) => setNextLatex(e.target.value)}
           spellCheck={false}
-          placeholder="输入推导后的下一步 LaTeX 公式..."
+          placeholder={t("deriveNextPlaceholder")}
           className="w-full rounded-lg bg-[#0B1120] border border-sky-400/35 focus:border-sky-400 px-2.5 py-2 text-xs font-mono text-slate-100 outline-none resize-y leading-relaxed"
         />
 
         {/* Quick LaTeX chips */}
         <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto p-1.5 rounded-lg bg-[#0B1120]/70 border border-slate-400/10">
-          {LATEX_SNIPPETS.slice(0, 12).map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => insertSnippet(item.snippet)}
-              title={`${item.label}：${item.snippet}`}
-              className="px-1.5 py-0.5 rounded text-[10px] bg-[#182235] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 transition-colors"
-            >
-              {item.label}
-            </button>
-          ))}
+          {LATEX_SNIPPETS.slice(0, 12).map((item) => {
+            const loc = getLocalizedLatexSnippet(item, lang);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => insertSnippet(item.snippet)}
+                title={`${loc.label}: ${item.snippet}`}
+                className="px-1.5 py-0.5 rounded text-[10px] bg-[#182235] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 transition-colors"
+              >
+                {loc.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      {/* Live 0ms KaTeX preview of derived formula */}
+      {/* Live 0ms KaTeX preview */}
       <div className="rounded-xl bg-[#080D1A] border border-sky-400/20 px-3 py-2 min-h-[48px] flex flex-col justify-center">
         <div className="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
-          <span>新公式实时预览（0ms KaTeX）</span>
+          <span>{t("derivePreviewLabel")}</span>
           {!nextPreview.ok && (
             <span className="text-amber-400 inline-flex items-center gap-1">
               <AlertTriangle className="w-3 h-3" />
-              语法待补全
+              {t("latexIncomplete")}
             </span>
           )}
         </div>
@@ -163,7 +174,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
             />
           ) : (
             <div className="text-[11px] text-slate-500 text-center">
-              请输入新公式
+              {t("latexEmptyHint")}
             </div>
           )
         ) : (
@@ -178,10 +189,10 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
         <div className="flex items-center justify-between text-[10px]">
           <span className="text-slate-300 font-medium inline-flex items-center gap-1">
             <Wand2 className="w-3 h-3 text-sky-400" />
-            自动识别的公共对齐片段
+            {t("deriveSharedTokensLabel")}
           </span>
           <span className="font-mono text-sky-300">
-            {sharedTokens.length} 个
+            {t("deriveTokensCount", { count: sharedTokens.length })}
           </span>
         </div>
         {sharedTokens.length > 0 ? (
@@ -196,9 +207,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
             ))}
           </div>
         ) : (
-          <div className="text-[10px] text-slate-500">
-            未检测到相同符号，将按整体淡变过渡（编辑上方公式即可实时更新）。
-          </div>
+          <div className="text-[10px] text-slate-500">{t("deriveNoTokens")}</div>
         )}
       </div>
 
@@ -209,7 +218,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
           onClick={onCancel}
           className="px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 transition-colors"
         >
-          取消
+          {t("deriveCancel")}
         </button>
         <button
           type="button"
@@ -218,7 +227,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-sky-400 to-amber-300 hover:from-sky-300 hover:to-amber-200 text-slate-950 disabled:opacity-40 disabled:pointer-events-none shadow-md shadow-sky-500/20 transition-all"
         >
           <Sparkles className="w-3.5 h-3.5" />
-          生成变形步骤
+          {t("deriveConfirm")}
         </button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { getFrameBounds } from "../helpers/frameBounds";
 import type {
   CompileOptions,
   CompileResult,
@@ -7,8 +8,8 @@ import type {
   SceneObject,
   SourceMapEntry,
   TimelineAction,
+  TimelineStep,
 } from "../ir/types";
-import { getFrameBounds } from "../helpers/frameBounds";
 import {
   animationRegistry,
   doesObjectRequireLatex,
@@ -24,6 +25,25 @@ import {
 import { validateScene } from "./validator";
 
 const INDENT = "        ";
+
+const TANGENT_HELPER_LINES: string[] = [
+  "def _build_tangent_line(axes, curve, x_val, length=2.4, eps=1e-3, dashed=False, dash_length=0.12, **kwargs):",
+  "    x_c = float(np.clip(x_val, curve.t_min, curve.t_max))",
+  "    x_l = float(np.clip(x_c - eps, curve.t_min, curve.t_max))",
+  "    x_r = float(np.clip(x_c + eps, curve.t_min, curve.t_max))",
+  "    p = axes.i2gp(x_c, curve)",
+  "    if x_r <= x_l:",
+  "        vec = RIGHT",
+  "    else:",
+  "        diff = axes.i2gp(x_r, curve) - axes.i2gp(x_l, curve)",
+  "        norm = float(np.linalg.norm(diff))",
+  "        vec = diff / norm if norm > 1e-9 else RIGHT",
+  "    start = p - vec * (length / 2)",
+  "    end = p + vec * (length / 2)",
+  "    if dashed:",
+  "        return DashedLine(start, end, dash_length=dash_length, **kwargs)",
+  "    return Line(start, end, **kwargs)",
+];
 
 class BodyBuilder {
   readonly lines: string[] = [];
@@ -85,6 +105,25 @@ function collectActionLazyDeps(
   }
 }
 
+function stepHasEmittableContent(
+  step: TimelineStep,
+  resolveObject: (id: string) => SceneObject | undefined,
+  resolveVarName: (id: string) => string | undefined,
+): boolean {
+  if (step.disabled) {
+    return false;
+  }
+  if (step.kind === "wait") {
+    return true;
+  }
+  return step.actions.some((action) => {
+    const obj = resolveObject(action.objectId);
+    const varName = resolveVarName(action.objectId);
+    const animDesc = animationRegistry[action.type];
+    return Boolean(obj && varName && animDesc);
+  });
+}
+
 /**
  * Deterministic compiler from SceneDocument IR -> clean, idiomatic Manim CE Python code,
  * out-of-band 1-based SourceMap, diagnostics, and LaTeX capability flag.
@@ -95,6 +134,8 @@ export function compileScene(
 ): CompileResult {
   const latexAvailable = options?.latexAvailable ?? true;
   const includeComments = options?.includeComments ?? true;
+  const omitBackgroundColor = options?.omitBackgroundColor ?? false;
+  const previewStepId = options?.previewStepId;
 
   const validation = validateScene(doc);
   const diagnostics: Diagnostic[] = [...validation.diagnostics];
@@ -122,8 +163,12 @@ export function compileScene(
     objectMap.get(objectId);
 
   let usesNumpy = false;
+  let needsTangentHelper = false;
   const markUsesNumpy = () => {
     usesNumpy = true;
+  };
+  const markNeedsTangentHelper = () => {
+    needsTangentHelper = true;
   };
   const addDiagnostic = (d: Diagnostic) => {
     diagnostics.push(d);
@@ -131,18 +176,20 @@ export function compileScene(
 
   const body = new BodyBuilder();
 
-  // Settings block
-  const settingsStart = body.nextLine();
-  body.pushIndented(
-    `self.camera.background_color = ${pyString(doc.settings.backgroundColor)}`,
-  );
-  const settingsEnd = body.lines.length;
-  body.record({
-    kind: "settings",
-    id: "settings",
-    startLine: settingsStart,
-    endLine: settingsEnd,
-  });
+  // Settings block (omitted when rendering transparent media)
+  if (!omitBackgroundColor) {
+    const settingsStart = body.nextLine();
+    body.pushIndented(
+      `self.camera.background_color = ${pyString(doc.settings.backgroundColor)}`,
+    );
+    const settingsEnd = body.lines.length;
+    body.record({
+      kind: "settings",
+      id: "settings",
+      startLine: settingsStart,
+      endLine: settingsEnd,
+    });
+  }
 
   const emitObject = (obj: SceneObject): void => {
     const descriptor = objectRegistry[obj.type];
@@ -157,6 +204,7 @@ export function compileScene(
       latexAvailable,
       defaultFont: doc.settings.defaultFont,
       markUsesNumpy,
+      markNeedsTangentHelper,
       addDiagnostic,
     });
     if (emittedLines.length === 0) {
@@ -175,7 +223,22 @@ export function compileScene(
     });
   };
 
-  // Pre-scan which lazy objects are referenced by enabled timeline steps
+  // Resolve active emitted timeline steps (and optional previewStepId truncation)
+  const activeEmittedSteps = doc.timeline.filter((step) =>
+    stepHasEmittableContent(step, resolveObject, resolveVarName),
+  );
+
+  let previewTargetIndex = -1;
+  let stepsToEmit = activeEmittedSteps;
+  if (previewStepId) {
+    const foundIdx = activeEmittedSteps.findIndex((s) => s.id === previewStepId);
+    if (foundIdx !== -1) {
+      previewTargetIndex = foundIdx;
+      stepsToEmit = activeEmittedSteps.slice(0, foundIdx + 1);
+    }
+  }
+
+  // Pre-scan which lazy objects are referenced by emitted timeline steps
   const lazyMap = new Map<string, SceneObject>();
   for (const lazyObj of validation.lazyObjects) {
     lazyMap.set(lazyObj.id, lazyObj);
@@ -197,8 +260,8 @@ export function compileScene(
     }
   };
 
-  for (const step of doc.timeline) {
-    if (step.disabled || step.kind !== "play") {
+  for (const step of stepsToEmit) {
+    if (step.kind !== "play") {
       continue;
     }
     for (const action of step.actions) {
@@ -209,8 +272,34 @@ export function compileScene(
     }
   }
 
-  const unreferencedLazy = validation.lazyObjects.filter(
-    (obj) => !referencedLazyIds.has(obj.id),
+  // If previewStepId truncated the timeline, don't dump future-only lazy objects at top
+  const allTimelineReferencedLazyIds = new Set<string>();
+  if (previewTargetIndex !== -1) {
+    for (const step of activeEmittedSteps) {
+      if (step.kind !== "play") continue;
+      for (const action of step.actions) {
+        const visitAll = (id: string, v = new Set<string>()) => {
+          if (!id || allTimelineReferencedLazyIds.has(id) || v.has(id)) return;
+          const lazyObj = lazyMap.get(id);
+          if (!lazyObj) return;
+          v.add(id);
+          allTimelineReferencedLazyIds.add(id);
+          for (const depId of objectRegistry[lazyObj.type].getDependencies(lazyObj)) {
+            visitAll(depId, v);
+          }
+        };
+        visitAll(action.objectId);
+        if (typeof action.params.toObjectId === "string") {
+          visitAll(action.params.toObjectId);
+        }
+      }
+    }
+  }
+
+  const unreferencedLazy = validation.lazyObjects.filter((obj) =>
+    previewTargetIndex !== -1
+      ? !allTimelineReferencedLazyIds.has(obj.id)
+      : !referencedLazyIds.has(obj.id),
   );
 
   // Objects section
@@ -232,16 +321,26 @@ export function compileScene(
   }
 
   // Timeline section
-  const enabledSteps = doc.timeline.filter((step) => !step.disabled);
   const emittedLazy = new Set<string>(unreferencedLazy.map((o) => o.id));
+  const injectNextSection = previewTargetIndex > 0;
 
-  if (enabledSteps.length > 0) {
+  if (stepsToEmit.length > 0) {
     body.pushBlank();
     if (includeComments) {
       body.pushIndented("# Timeline");
     }
 
-    for (const step of enabledSteps) {
+    if (injectNextSection) {
+      body.pushIndented("self.next_section(skip_animations=True)");
+    }
+
+    for (let idx = 0; idx < stepsToEmit.length; idx += 1) {
+      const step = stepsToEmit[idx];
+
+      if (injectNextSection && idx === previewTargetIndex) {
+        body.pushIndented("self.next_section(skip_animations=False)");
+      }
+
       if (step.kind === "wait") {
         const line = body.pushIndented(`self.wait(${pyNumber(step.duration)})`);
         body.record({
@@ -254,7 +353,6 @@ export function compileScene(
       }
 
       // Emit any lazy objects needed for this PlayStep right before it executes
-      // so they wrap the target mobject's LIVE position!
       const pendingLazy: SceneObject[] = [];
       for (const action of step.actions) {
         collectActionLazyDeps(
@@ -276,6 +374,9 @@ export function compileScene(
         addDiagnostic,
       });
     }
+  } else if (body.lines.length === 0) {
+    // Ensure construct(self) is always syntactically valid Python even on empty transparent scenes
+    body.pushIndented("pass");
   }
 
   // Determine whether the generated code actually requires LaTeX
@@ -284,7 +385,6 @@ export function compileScene(
       !latexAvailable &&
       (obj.type === "axes" || obj.type === "number_line" || obj.type === "brace")
     ) {
-      // Axes, NumberLine, and Brace safely fell back to non-LaTeX output above
       return false;
     }
     return doesObjectRequireLatex(obj);
@@ -298,6 +398,7 @@ export function compileScene(
           code: "LATEX_REQUIRED_UNAVAILABLE",
           nodeId: obj.id,
           message: `公式「${obj.name}」依赖 LaTeX，当前环境未检测到 LaTeX，渲染时请先安装 LaTeX 或改用免 LaTeX 的「文字标题」。`,
+          messageEn: `Formula "${obj.name}" requires LaTeX, which is not installed in the current environment. Install LaTeX or use a Text block instead.`,
         });
       }
     }
@@ -318,6 +419,11 @@ export function compileScene(
     header.push("");
     header.push(`config.frame_width = ${pyNumber(bounds.width)}`);
     header.push(`config.frame_height = ${pyNumber(bounds.height)}`);
+  }
+  if (needsTangentHelper) {
+    header.push("");
+    header.push("");
+    header.push(...TANGENT_HELPER_LINES);
   }
   header.push("");
   header.push("");
@@ -419,7 +525,6 @@ function emitPlayStep(
     return;
   }
 
-  // Multi-action parallel self.play(...) — one action per line for crisp PEP8 & exact sourceMap
   const stepStartLine = body.pushIndented("self.play(");
   for (const action of validActions) {
     const expr = renderActionExpr(action);

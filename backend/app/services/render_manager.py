@@ -1,4 +1,4 @@
-"""Render manager with L1 content-hash cache, multi-aspect-ratio, GIF export, single-flight queue, and SSE."""
+"""Render manager: L1 cache, multi-aspect, still PNG (-s), transparent WebM/GIF/PNG (-t), bilingual SSE."""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ from app.config import (
     ensure_work_dirs,
     resolve_render_profile,
 )
+from app.i18n import DEFAULT_LANG, Lang, tr
 from app.models.error import RenderError
 from app.models.render import (
     AspectRatio,
@@ -52,7 +53,7 @@ _ANIMATION_PROGRESS_RE = re.compile(r"Animation\s+(\d+)\s*:", re.IGNORECASE)
 _TEX_WRITING_RE = re.compile(r"Writing\s+.+\s+to\s+.+\.tex", re.IGNORECASE)
 _MAX_RETAINED_JOBS = 120
 _TERMINAL_EVENTS = frozenset({"done", "error", "cancelled"})
-_CACHED_SUFFIXES = frozenset({".mp4", ".gif"})
+_CACHED_SUFFIXES = frozenset({".mp4", ".gif", ".webm", ".png"})
 
 
 def compute_content_hash(
@@ -62,12 +63,78 @@ def compute_content_hash(
     disable_cache_bypass: str = "",
     aspect_ratio: AspectRatio = "16:9",
     output_format: OutputFormat = "mp4",
+    transparent: bool = False,
 ) -> str:
     """Compute a deterministic 64-char SHA-256 hex digest for L1 render caching."""
     payload = (
-        f"{code}\0{quality}\0{aspect_ratio}\0{output_format}\0{manim_version}\0{disable_cache_bypass}"
+        f"{code}\0{quality}\0{aspect_ratio}\0{output_format}\0{int(transparent)}"
+        f"\0{manim_version}\0{disable_cache_bypass}"
     ).encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
+
+
+def _manim_supports_encoder_option(manim_version: str) -> bool:
+    """Return True if installed Manim CE version supports --encoder-option (>= 0.22)."""
+    match = re.match(r"^\s*(\d+)\.(\d+)", manim_version or "")
+    if not match:
+        return False
+    major, minor = int(match.group(1)), int(match.group(2))
+    return (major, minor) >= (0, 22)
+
+
+def _is_camera_background_target(target: ast.AST) -> bool:
+    """Match `self.camera.background_color` or `config.background_color`."""
+    if not isinstance(target, ast.Attribute) or target.attr != "background_color":
+        return False
+    val = target.value
+    if isinstance(val, ast.Name) and val.id == "config":
+        return True
+    if (
+        isinstance(val, ast.Attribute)
+        and val.attr == "camera"
+        and isinstance(val.value, ast.Name)
+        and val.value.id == "self"
+    ):
+        return True
+    return False
+
+
+def strip_background_color_assignments(code: str) -> str:
+    """Replace `self.camera.background_color = ...` with `pass` while preserving exact line numbers."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return code
+
+    lines_to_strip: list[tuple[int, int]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and any(
+            _is_camera_background_target(t) for t in node.targets
+        ):
+            if node.lineno is not None:
+                lines_to_strip.append((node.lineno, node.end_lineno or node.lineno))
+        elif isinstance(node, ast.AnnAssign) and _is_camera_background_target(node.target):
+            if node.lineno is not None:
+                lines_to_strip.append((node.lineno, node.end_lineno or node.lineno))
+
+    if not lines_to_strip:
+        return code
+
+    src_lines = code.splitlines(keepends=True)
+    for start_ln, end_ln in lines_to_strip:
+        first_idx = start_ln - 1
+        if 0 <= first_idx < len(src_lines):
+            orig = src_lines[first_idx]
+            indent = orig[: len(orig) - len(orig.lstrip(" \t"))]
+            eol = "\n" if orig.endswith("\n") else ""
+            src_lines[first_idx] = f"{indent}pass  # background stripped for transparent render{eol}"
+            for extra_ln in range(start_ln + 1, end_ln + 1):
+                extra_idx = extra_ln - 1
+                if 0 <= extra_idx < len(src_lines):
+                    extra_eol = "\n" if src_lines[extra_idx].endswith("\n") else ""
+                    src_lines[extra_idx] = f"{indent}# (continued){extra_eol}"
+
+    return "".join(src_lines)
 
 
 def count_animation_steps(code: str, scene_class_name: str | None = None) -> int:
@@ -97,22 +164,39 @@ def parse_progress_from_log_line(
     current_progress: int,
     total_steps: int,
     output_format: OutputFormat = "mp4",
+    lang: Lang = DEFAULT_LANG,
 ) -> tuple[int, str] | None:
-    """Parse a single cleaned Manim log line into a (progress_pct, chinese_stage) milestone."""
+    """Parse a single cleaned Manim log line into a (progress_pct, localized_stage) milestone."""
     anim_match = _ANIMATION_PROGRESS_RE.search(line)
     if anim_match:
         anim_idx = int(anim_match.group(1))
         denom = max(total_steps, anim_idx + 1)
         computed = 18 + int((anim_idx + 1) / denom * 70)
         next_prog = min(88, max(current_progress, computed))
-        return next_prog, f"正在渲染第 {anim_idx + 1}/{denom} 段动画..."
+        stage = tr(
+            lang,
+            f"Rendering animation {anim_idx + 1}/{denom}...",
+            f"正在渲染第 {anim_idx + 1}/{denom} 段动画...",
+        )
+        return next_prog, stage
 
     lower = line.lower()
     if _TEX_WRITING_RE.search(line) or ("tex" in lower and ("compiling" in lower or "writing" in lower)):
-        return max(current_progress, 16), "正在排版 LaTeX 数学公式..."
+        return max(current_progress, 16), tr(
+            lang,
+            "Typesetting LaTeX math formulas...",
+            "正在排版 LaTeX 数学公式...",
+        )
 
     if "combining to movie file" in lower or "file ready at" in lower:
-        stage = "正在生成 GIF 动图..." if output_format == "gif" else "正在封装导出视频文件..."
+        if output_format == "gif":
+            stage = tr(lang, "Encoding GIF animation...", "正在生成 GIF 动图...")
+        elif output_format == "webm":
+            stage = tr(lang, "Encoding transparent WebM video...", "正在封装透明 WebM 视频...")
+        elif output_format == "png":
+            stage = tr(lang, "Saving still frame PNG...", "正在导出静帧 PNG 图片...")
+        else:
+            stage = tr(lang, "Muxing MP4 video...", "正在封装导出视频文件...")
         return max(current_progress, 94), stage
 
     return None
@@ -205,9 +289,11 @@ class RenderJob:
     is_preview: bool
     aspect_ratio: AspectRatio = "16:9"
     output_format: OutputFormat = "mp4"
+    transparent: bool = False
+    lang: Lang = DEFAULT_LANG
     status: RenderJobStatus = "queued"
     progress: int = 0
-    stage: str = "排队等待渲染..."
+    stage: str = "Queued for render..."
     cache_hit: bool = False
     video_url: str | None = None
     duration_ms: int | None = None
@@ -221,9 +307,9 @@ class RenderJob:
     proc_lock: threading.Lock = field(default_factory=threading.Lock)
     process: subprocess.Popen[str] | None = None
     events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
-    subscribers: list[tuple[asyncio.AbstractEventLoop, asyncio.Queue[tuple[str, dict[str, Any]] | None]]] = (
-        field(default_factory=list)
-    )
+    subscribers: list[
+        tuple[asyncio.AbstractEventLoop, asyncio.Queue[tuple[str, dict[str, Any]] | None]]
+    ] = field(default_factory=list)
 
     def emit(self, event_type: str, payload: dict[str, Any]) -> bool:
         """Append event to replay history and broadcast to all connected SSE subscribers."""
@@ -265,7 +351,11 @@ class RenderJob:
     def finish_done(self, video_url: str, duration_ms: int, cache_hit: bool = False) -> None:
         self.status = "cached" if cache_hit else "done"
         self.progress = 100
-        self.stage = "命中缓存" if cache_hit else "渲染完成"
+        self.stage = (
+            tr(self.lang, "Loaded from cache", "命中缓存")
+            if cache_hit
+            else tr(self.lang, "Render complete", "渲染完成")
+        )
         self.cache_hit = cache_hit
         self.video_url = video_url
         self.duration_ms = duration_ms
@@ -277,6 +367,7 @@ class RenderJob:
                 "cacheHit": cache_hit,
                 "contentHash": self.content_hash,
                 "outputFormat": self.output_format,
+                "transparent": self.transparent,
                 "videoUrl": video_url,
                 "durationMs": duration_ms,
             },
@@ -297,7 +388,7 @@ class RenderJob:
 
     def finish_cancelled(self, reason: str) -> None:
         self.status = "cancelled"
-        self.stage = "渲染已取消"
+        self.stage = tr(self.lang, "Render cancelled", "渲染已取消")
         self.cancel_reason = reason
         self.emit(
             "cancelled",
@@ -318,6 +409,7 @@ class RenderJob:
                 cacheHit=self.cache_hit,
                 contentHash=self.content_hash,
                 outputFormat=self.output_format,
+                transparent=self.transparent,
                 videoUrl=self.video_url,
                 durationMs=self.duration_ms,
                 error=self.error,
@@ -379,13 +471,14 @@ class RenderManager:
         job = self.get_job(job_id)
         return job.to_snapshot() if job else None
 
-    def submit(self, req: RenderRequest) -> RenderSubmitResponse:
+    def submit(self, req: RenderRequest, lang: Lang = DEFAULT_LANG) -> RenderSubmitResponse:
         """Submit a render request; returns immediately on L1 cache hit or enqueues async job."""
         t0 = time.perf_counter()
         profile = resolve_render_profile(
             quality=req.quality,
             aspect_ratio=req.aspectRatio,
             output_format=req.outputFormat,
+            transparent=req.transparent,
         )
         manim_version = self._env_doctor.get_manim_version()
         job_id = uuid.uuid4().hex[:16]
@@ -399,6 +492,7 @@ class RenderManager:
             disable_cache_bypass=bypass_token,
             aspect_ratio=req.aspectRatio,
             output_format=req.outputFormat,
+            transparent=req.transparent,
         )
 
         cached_file = self._work_dirs.cache_dir / f"{content_hash}.{ext}"
@@ -419,6 +513,8 @@ class RenderManager:
                 is_preview=profile.is_preview,
                 aspect_ratio=req.aspectRatio,
                 output_format=req.outputFormat,
+                transparent=req.transparent,
+                lang=lang,
             )
             job.finish_done(video_url=video_url, duration_ms=duration_ms, cache_hit=True)
             self._remember_job(job)
@@ -428,6 +524,7 @@ class RenderManager:
                 cacheHit=True,
                 contentHash=content_hash,
                 outputFormat=req.outputFormat,
+                transparent=req.transparent,
                 videoUrl=video_url,
                 durationMs=duration_ms,
             )
@@ -442,8 +539,14 @@ class RenderManager:
             is_preview=profile.is_preview,
             aspect_ratio=req.aspectRatio,
             output_format=req.outputFormat,
+            transparent=req.transparent,
+            lang=lang,
         )
-        job.emit_status("queued", 0, "任务已提交，准备启动 Manim...")
+        job.emit_status(
+            "queued",
+            0,
+            tr(lang, "Job queued, preparing Manim...", "任务已提交，准备启动 Manim..."),
+        )
         self._remember_job(job)
 
         if profile.is_preview:
@@ -457,6 +560,7 @@ class RenderManager:
             cacheHit=False,
             contentHash=content_hash,
             outputFormat=req.outputFormat,
+            transparent=req.transparent,
             videoUrl=None,
             durationMs=None,
         )
@@ -628,6 +732,7 @@ class RenderManager:
         out_name: str,
         disable_cache: bool,
         config_file: Path | None = None,
+        manim_version: str = "",
     ) -> list[str]:
         cmd = [
             self._python_executable,
@@ -655,6 +760,21 @@ class RenderManager:
                 profile.output_format,
             ]
         )
+        if profile.output_format == "png":
+            cmd.append("-s")
+        if profile.transparent:
+            cmd.append("-t")
+        if profile.output_format == "webm" and _manim_supports_encoder_option(manim_version):
+            cmd.extend(
+                [
+                    "--encoder-option",
+                    "deadline=good",
+                    "--encoder-option",
+                    "cpu-used=4",
+                    "--encoder-option",
+                    "row-mt=1",
+                ]
+            )
         if disable_cache:
             cmd.append("--disable_caching")
         return cmd
@@ -662,16 +782,22 @@ class RenderManager:
     def _find_rendered_media(
         self, out_name: str, ext: OutputFormat, start_wall_time: float
     ) -> Path | None:
-        videos_root = self._work_dirs.media_dir / "videos"
-        if not videos_root.is_dir():
+        search_root = (
+            self._work_dirs.media_dir / "images"
+            if ext == "png"
+            else self._work_dirs.media_dir / "videos"
+        )
+        if not search_root.is_dir():
             return None
 
         dot_ext = f".{ext}"
         target_filename = out_name if out_name.endswith(dot_ext) else f"{out_name}{dot_ext}"
+        target_stem = Path(target_filename).stem
         exact_matches: list[Path] = []
+        stem_matches: list[Path] = []
         recent_matches: list[Path] = []
 
-        for media_file in videos_root.rglob(f"*{dot_ext}"):
+        for media_file in search_root.rglob(f"*{dot_ext}"):
             if "partial_movie_files" in media_file.parts:
                 continue
             try:
@@ -682,15 +808,15 @@ class RenderManager:
                 continue
             if media_file.name == target_filename:
                 exact_matches.append(media_file)
+            elif media_file.stem.startswith(target_stem):
+                stem_matches.append(media_file)
             elif stat.st_mtime >= start_wall_time - 2.0:
                 recent_matches.append(media_file)
 
-        if exact_matches:
-            exact_matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            return exact_matches[0]
-        if recent_matches:
-            recent_matches.sort(key=lambda p: p.stat().st_mtime, reverse=True)
-            return recent_matches[0]
+        for bucket in (exact_matches, stem_matches, recent_matches):
+            if bucket:
+                bucket.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+                return bucket[0]
         return None
 
     def _atomic_publish(
@@ -751,10 +877,12 @@ class RenderManager:
     def _execute_job(self, job: RenderJob) -> None:
         start_perf = time.perf_counter()
         start_wall = time.time()
+        lang = job.lang
         profile = resolve_render_profile(
             quality=job.quality,
             aspect_ratio=job.aspect_ratio,
             output_format=job.output_format,
+            transparent=job.transparent,
         )
         ext = profile.output_format
 
@@ -767,9 +895,11 @@ class RenderManager:
         out_name = f"out_{job.job_id}.{ext}"
 
         job_dir.mkdir(parents=True, exist_ok=True)
-        scene_file.write_text(job.code, encoding="utf-8", newline="\n")
+        code_to_write = (
+            strip_background_color_assignments(job.code) if profile.transparent else job.code
+        )
+        scene_file.write_text(code_to_write, encoding="utf-8", newline="\n")
 
-        # Write per-job manim.cfg for non-16:9 ratios so Manim keeps exact 1:1 square pixels
         config_file: Path | None = None
         if profile.aspect_ratio != "16:9":
             config_file = job_dir / "manim.cfg"
@@ -780,6 +910,7 @@ class RenderManager:
             )
 
         total_steps = count_animation_steps(job.code, job.scene_class_name)
+        manim_version = self._env_doctor.get_manim_version()
 
         cmd = self._build_manim_command(
             scene_file=scene_file,
@@ -788,9 +919,14 @@ class RenderManager:
             out_name=out_name,
             disable_cache=job.disable_cache,
             config_file=config_file,
+            manim_version=manim_version,
         )
         env = build_subprocess_env()
-        job.emit_status("running", 5, "正在启动 Manim 渲染引擎...")
+        job.emit_status(
+            "running",
+            5,
+            tr(lang, "Starting Manim render engine...", "正在启动 Manim 渲染引擎..."),
+        )
 
         popen_kwargs: dict[str, Any] = {
             "cwd": str(job_dir),
@@ -834,7 +970,9 @@ class RenderManager:
             timer.start()
 
             current_progress = 10
-            current_stage = "正在解析场景并准备渲染..."
+            current_stage = tr(
+                lang, "Parsing scene and preparing render...", "正在解析场景并准备渲染..."
+            )
             job.emit_status("running", current_progress, current_stage)
 
             if proc.stdout is not None:
@@ -850,6 +988,7 @@ class RenderManager:
                         current_progress=current_progress,
                         total_steps=total_steps,
                         output_format=ext,
+                        lang=lang,
                     )
                     if milestone is not None:
                         next_prog, next_stage = milestone
@@ -871,6 +1010,7 @@ class RenderManager:
                     scene_file_name="scene.py",
                     return_code=returncode,
                     timed_out=True,
+                    lang=lang,
                 )
                 job.finish_error(err)
                 return
@@ -880,6 +1020,7 @@ class RenderManager:
                     combined_log,
                     scene_file_name="scene.py",
                     return_code=returncode,
+                    lang=lang,
                 )
                 job.finish_error(err)
                 return
@@ -888,19 +1029,47 @@ class RenderManager:
                 out_name=out_name, ext=ext, start_wall_time=start_wall
             )
             if rendered_media is None:
-                label = "GIF 动图" if ext == "gif" else "MP4 视频"
+                label_en = {
+                    "mp4": "MP4 video",
+                    "gif": "GIF animation",
+                    "webm": "WebM video",
+                    "png": "PNG image",
+                }[ext]
+                label_zh = {
+                    "mp4": "MP4 视频",
+                    "gif": "GIF 动图",
+                    "webm": "WebM 视频",
+                    "png": "PNG 图片",
+                }[ext]
                 err = RenderError(
                     category="runtime",
                     lineNumber=None,
-                    title=f"未找到渲染输出的 {label} 文件",
-                    detail=f"Manim 进程正常退出，但未在隔离工作目录中找到生成的 {label} 文件（可能场景中没有任何动画步骤）。",
-                    suggestion="请确保时间轴中至少包含 1 个启用的动画步骤（self.play 或 self.wait）后再试。",
+                    title=tr(
+                        lang,
+                        f"Rendered {label_en} file not found",
+                        f"未找到渲染输出的 {label_zh} 文件",
+                    ),
+                    detail=tr(
+                        lang,
+                        f"Manim exited cleanly, but no {label_en} output was found in the isolated workdir (the scene may have no animations).",
+                        f"Manim 进程正常退出，但未在隔离工作目录中找到生成的 {label_zh} 文件（可能场景中没有任何动画步骤）。",
+                    ),
+                    suggestion=tr(
+                        lang,
+                        "Ensure the timeline has at least one enabled animation or wait step and try again.",
+                        "请确保时间轴中至少包含 1 个启用的动画步骤（self.play 或 self.wait）后再试。",
+                    ),
                     rawLog=combined_log[-8000:],
                 )
                 job.finish_error(err)
                 return
 
-            publish_stage = "正在发布 GIF 动图..." if ext == "gif" else "正在发布渲染视频..."
+            publish_stage = {
+                "gif": tr(lang, "Publishing GIF animation...", "正在发布 GIF 动图..."),
+                "webm": tr(lang, "Publishing WebM video...", "正在发布 WebM 视频..."),
+                "png": tr(lang, "Publishing still frame PNG...", "正在发布静帧 PNG..."),
+                "mp4": tr(lang, "Publishing rendered video...", "正在发布渲染视频..."),
+            }[ext]
             job.emit_status("running", 98, publish_stage)
             self._atomic_publish(rendered_media, job.content_hash, job.job_id, ext=ext)
 
@@ -921,6 +1090,7 @@ class RenderManager:
                 err = parse_render_error(
                     f"{combined_log}\n{type(exc).__name__}: {exc}".strip(),
                     scene_file_name="scene.py",
+                    lang=lang,
                 )
                 job.finish_error(err)
         finally:

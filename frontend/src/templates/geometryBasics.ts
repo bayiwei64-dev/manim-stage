@@ -30,7 +30,7 @@ export const geometryBasicsTemplate: TemplateDescriptor = {
         placement: { mode: "edge", edge: "UP", buff: 0.55 },
         style: { color: "#FFFFFF", opacity: 1 },
         props: {
-          content: "Manim Studio 几何与动画入门",
+          content: "ManimStage 几何与动画入门",
           fontSize: 40,
           weight: "BOLD",
         },

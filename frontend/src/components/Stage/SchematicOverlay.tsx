@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import katex from "katex";
-import { Copy, Crosshair, Sparkles, Trash2 } from "lucide-react";
+import { Copy, Crosshair, Sparkles, Trash2, Zap } from "lucide-react";
 import {
   getFrameBounds,
   type SceneDocument,
   type SceneObject,
 } from "../../core";
+import { useI18n } from "../../i18n";
 import {
   pauseUndo,
   resumeUndo,
@@ -19,8 +20,13 @@ import {
   computeSnapPosition,
   getNumberLineRotationRad,
   isDirectlyPositionable,
+  isDynamicCurveDot,
+  isDynamicTangentLine,
+  isNonVisualObject,
+  resolveLineEndpoints,
   resolveSceneBounds,
   round2,
+  sampleAreaSvgPath,
   sampleCurveSegments,
   worldToAxesData,
   type SnapGuide,
@@ -104,6 +110,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
   compact = false,
   onSelectBackground,
 }) => {
+  const { lang, t } = useI18n();
   const isInteractive = useMemo(() => {
     if (overlayMode || compact) return false;
     return interactive ?? true;
@@ -203,7 +210,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
       document.objects.map((o, idx) => [o.id, idx])
     );
 
-    // Optional preferred target from current selection (ignored in compact thumbnails / video overlay)
     let preferredId: string | null = null;
     if (!compact && !overlayMode) {
       if (selectedObjectId) {
@@ -350,7 +356,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     resumeUndo();
   }, []);
 
-  // Ensure undo is always resumed on unmount even if component unmounts mid-drag
   useEffect(() => {
     return () => {
       if (dragRef.current) {
@@ -361,12 +366,8 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
   }, []);
 
   const startDrag = useCallback(
-    (
-      e: React.PointerEvent,
-      kind: DragKind,
-      obj: SceneObject
-    ) => {
-      if (!isInteractive || e.button !== 0) return;
+    (e: React.PointerEvent, kind: DragKind, obj: SceneObject) => {
+      if (!isInteractive || e.button !== 0 || isNonVisualObject(obj)) return;
       e.stopPropagation();
       e.preventDefault();
       onSelectObject?.(obj.id);
@@ -379,7 +380,13 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
       // Snapshot other visible objects' centers for magnetic alignment snapping
       const others: Array<{ id: string; name: string; x: number; y: number }> = [];
       for (const other of document.objects) {
-        if (other.id === obj.id || hiddenMorphIds.has(other.id)) continue;
+        if (
+          other.id === obj.id ||
+          hiddenMorphIds.has(other.id) ||
+          isNonVisualObject(other)
+        ) {
+          continue;
+        }
         const ob = boundsMap.get(other.id);
         if (ob) {
           others.push({ id: other.id, name: other.name, x: ob.x, y: ob.y });
@@ -515,7 +522,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           worldX: clamp(rawWorldX, -halfW, halfW),
           worldY: clamp(rawWorldY, -halfH, halfH),
           primaryText: `c2p(${dx.toFixed(2)}, ${dy.toFixed(2)})`,
-          subText: "坐标系数据点",
+          subText: lang === "en" ? "Axes point" : "坐标系数据点",
           altPressed: disableSnap,
           guides: [],
         });
@@ -547,7 +554,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
         setDragHud({
           worldX: snap.x,
           worldY: snap.y,
-          primaryText: `中心 (${snap.x.toFixed(2)}, ${snap.y.toFixed(2)})`,
+          primaryText: `${lang === "en" ? "Center" : "中心"} (${snap.x.toFixed(2)}, ${snap.y.toFixed(2)})`,
           altPressed: disableSnap,
           guides: snap.guides,
         });
@@ -564,11 +571,19 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           disableSnap
         );
         const propKey = session.kind === "handle-start" ? "start" : "end";
+        const label =
+          propKey === "start"
+            ? lang === "en"
+              ? "Start"
+              : "起点"
+            : lang === "en"
+            ? "End"
+            : "终点";
         updateObjectProp(session.objectId, propKey, [snap.x, snap.y]);
         setDragHud({
           worldX: snap.x,
           worldY: snap.y,
-          primaryText: `${propKey === "start" ? "起点" : "终点"} (${snap.x.toFixed(2)}, ${snap.y.toFixed(2)})`,
+          primaryText: `${label} (${snap.x.toFixed(2)}, ${snap.y.toFixed(2)})`,
           altPressed: disableSnap,
           guides: snap.guides,
         });
@@ -584,7 +599,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           worldX: session.origCenterX + nextR,
           worldY: session.origCenterY,
           primaryText: `r = ${nextR.toFixed(2)}`,
-          subText: "拖拽调整半径",
+          subText: lang === "en" ? "Radius" : "拖拽调整半径",
           altPressed: disableSnap,
           guides: [],
         });
@@ -605,7 +620,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           worldX: session.origCenterX + nextW / 2,
           worldY: session.origCenterY - nextH / 2,
           primaryText: `${nextW.toFixed(2)} × ${nextH.toFixed(2)}`,
-          subText: "宽 × 高",
+          subText: lang === "en" ? "W × H" : "宽 × 高",
           altPressed: disableSnap,
           guides: [],
         });
@@ -632,6 +647,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     updateObjectPlacement,
     updateObjectProp,
     finishDrag,
+    lang,
   ]);
 
   const xTicks = useMemo(() => {
@@ -646,14 +662,22 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     return arr;
   }, [halfH]);
 
-  const selectedObj = selectedObjectId ? byId.get(selectedObjectId) ?? null : null;
+  const selectedObjRaw = selectedObjectId ? byId.get(selectedObjectId) ?? null : null;
+  const selectedObj =
+    selectedObjRaw && !isNonVisualObject(selectedObjRaw) ? selectedObjRaw : null;
   const selectedBounds = selectedObj ? boundsMap.get(selectedObj.id) ?? null : null;
+
+  const isSelectedTrackerLinked =
+    selectedObj !== null &&
+    (isDynamicCurveDot(selectedObj) ||
+      isDynamicTangentLine(selectedObj) ||
+      (selectedObj.type === "area" && Boolean(selectedObj.props.trackerId)));
 
   const canCenterSelected =
     selectedObj !== null &&
     (isDirectlyPositionable(selectedObj) ||
       selectedObj.type === "arrow" ||
-      selectedObj.type === "line");
+      (selectedObj.type === "line" && !isDynamicTangentLine(selectedObj)));
 
   const handleCenterSelected = () => {
     if (!selectedObj) return;
@@ -677,15 +701,20 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     } else {
       updateObjectPlacement(selectedObj.id, { mode: "coordinates", x: 0, y: 0 });
     }
-    showToast(`已将「${selectedObj.name}」居中至 (0, 0)`, "info");
+    showToast(
+      lang === "en"
+        ? `Centered "${selectedObj.name}" at (0, 0)`
+        : `已将「${selectedObj.name}」居中至 (0, 0)`,
+      "info"
+    );
   };
 
   const handleDuplicateSelected = () => {
     if (!selectedObj) return;
-    const newId = duplicateObject(selectedObj.id);
+    const newId = duplicateObject(selectedObj.id, lang);
     if (newId) {
       onSelectObject?.(newId);
-      showToast(`已复制「${selectedObj.name}」`, "success");
+      showToast(t("toastDuplicatedObject"), "success");
     }
   };
 
@@ -693,7 +722,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     if (!selectedObj) return;
     const name = selectedObj.name;
     deleteObject(selectedObj.id);
-    showToast(`已删除「${name}」`, "info");
+    showToast(t("toastDeletedObject", { name }), "info");
   };
 
   const stageOffset = useMemo(
@@ -735,7 +764,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
       ? Math.min(outerSize.h - 42, botEdgePx + 10)
       : Math.max(42, topEdgePx - 10);
 
-    const guardX = Math.min(188, Math.max(24, outerSize.w / 2 - 8));
+    const guardX = Math.min(196, Math.max(24, outerSize.w / 2 - 8));
     const anchorX = clamp(anchorXRaw, guardX, outerSize.w - guardX);
 
     return {
@@ -760,7 +789,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     frameH,
   ]);
 
-  // Compute Drag HUD anchor in outer wrapper pixels so it never clips on narrow 9:16 edges
   const dragHudPos = useMemo(() => {
     if (
       !isInteractive ||
@@ -776,7 +804,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
       stageOffset.left + ((dragHud.worldX + halfW) / frameW) * fittedStage.w;
     const rawY =
       stageOffset.top + ((halfH - dragHud.worldY) / frameH) * fittedStage.h;
-    const guardX = Math.min(110, Math.max(24, outerSize.w / 2 - 8));
+    const guardX = Math.min(120, Math.max(24, outerSize.w / 2 - 8));
     return {
       left: `${clamp(rawX, guardX, outerSize.w - guardX).toFixed(1)}px`,
       top: `${clamp(rawY - 14, 52, outerSize.h - 24).toFixed(1)}px`,
@@ -905,9 +933,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
             )}
           </g>
 
-          {/* All 12 Scene Object Types */}
+          {/* All Visual Scene Objects (strictly excluding isNonVisual objects like value_tracker) */}
           {document.objects.map((obj) => {
-            if (hiddenMorphIds.has(obj.id)) return null;
+            if (isNonVisualObject(obj) || hiddenMorphIds.has(obj.id)) return null;
             const b = boundsMap.get(obj.id) ?? { x: 0, y: 0, w: 1.5, h: 0.8 };
             const isSelected = !compact && obj.id === selectedObjectId;
             const isHovered = isInteractive && obj.id === hoveredId && !dragHud;
@@ -941,7 +969,66 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 }
               : {};
 
-            // 1. CIRCLE
+            // 1. AREA (Static or ValueTracker-linked shaded curve region down to y=0)
+            if (obj.type === "area") {
+              const areaGeom = sampleAreaSvgPath(obj, byId, boundsMap);
+              if (!areaGeom) return null;
+              const rawFillOpacity = clamp(
+                (obj.props.opacity ?? 0.35) * baseOpacity,
+                0.08,
+                0.9
+              );
+              const areaFillOpacity = areaGeom.isSweepPreview
+                ? clamp(rawFillOpacity * 0.78, 0.14, 0.72)
+                : rawFillOpacity;
+              return (
+                <g key={obj.id} {...selectOnlyHandlers}>
+                  <path
+                    d={areaGeom.pathD}
+                    fill={strokeCol}
+                    fillOpacity={areaFillOpacity}
+                    stroke={
+                      isSelected
+                        ? "#38BDF8"
+                        : isHovered || areaGeom.isSweepPreview
+                        ? strokeCol
+                        : "transparent"
+                    }
+                    strokeOpacity={
+                      isSelected
+                        ? 0.95
+                        : isHovered
+                        ? 0.75
+                        : areaGeom.isSweepPreview
+                        ? 0.45
+                        : 1
+                    }
+                    strokeWidth={
+                      isSelected ? 0.04 : areaGeom.isSweepPreview ? 0.024 : 0.025
+                    }
+                    strokeDasharray={
+                      isSelected || areaGeom.isSweepPreview
+                        ? "0.12 0.08"
+                        : undefined
+                    }
+                  />
+                  {isSelected && obj.props.trackerId && !compact && !overlayMode && (
+                    <text
+                      x={areaGeom.bounds.x}
+                      y={-areaGeom.bounds.y}
+                      textAnchor="middle"
+                      fontSize={0.2}
+                      fill="#E0F2FE"
+                      pointerEvents="none"
+                    >
+                      ⚡ {t("stageCanvasLinkedBadge")}
+                    </text>
+                  )}
+                </g>
+              );
+            }
+
+            // 2. CIRCLE
             if (obj.type === "circle") {
               const r = Math.max(0.08, obj.props.radius);
               return (
@@ -981,7 +1068,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                         pointerEvents="none"
                       />
                       <circle cx={cx} cy={cy} r={0.055} fill="#38BDF8" pointerEvents="none" />
-                      {/* Draggable Radius Handle */}
                       <circle
                         cx={cx + r}
                         cy={cy}
@@ -1010,7 +1096,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 2. RECTANGLE
+            // 3. RECTANGLE
             if (obj.type === "rectangle") {
               const rx = cx - b.w / 2;
               const ry = cy - b.h / 2;
@@ -1042,7 +1128,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     />
                   )}
                   {isSelected && isInteractive && (
-                    /* Draggable Width/Height Corner Handle */
                     <rect
                       x={cx + b.w / 2 - 0.13}
                       y={cy + b.h / 2 - 0.13}
@@ -1072,7 +1157,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 3. AXES
+            // 4. AXES
             if (obj.type === "axes") {
               const [xMin, xMax, xStepRaw] = obj.props.xRange;
               const [yMin, yMax, yStepRaw] = obj.props.yRange;
@@ -1117,7 +1202,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     strokeWidth={isSelected ? 0.036 : 0.015}
                     strokeDasharray="0.12 0.1"
                   />
-                  {/* X axis */}
                   <line
                     x1={cx - b.w / 2}
                     y1={originSvgY}
@@ -1126,7 +1210,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     stroke={strokeCol}
                     strokeWidth={0.038}
                   />
-                  {/* Y axis */}
                   <line
                     x1={originSvgX}
                     y1={cy + b.h / 2}
@@ -1135,7 +1218,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     stroke={strokeCol}
                     strokeWidth={0.038}
                   />
-                  {/* Tips */}
                   {obj.props.tips && (
                     <>
                       <polygon
@@ -1148,7 +1230,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       />
                     </>
                   )}
-                  {/* Ticks & optional numbers */}
                   {xTickVals.map((val) => {
                     const tx = cx - b.w / 2 + ((val - xMin) / xSpan) * b.w;
                     return (
@@ -1220,7 +1301,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 4. FUNCTION PLOT
+            // 5. FUNCTION PLOT
             if (obj.type === "function_plot") {
               const axesObj = byId.get(obj.props.axesId);
               if (!axesObj || axesObj.type !== "axes") return null;
@@ -1236,7 +1317,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 <g key={obj.id} opacity={baseOpacity} {...selectOnlyHandlers}>
                   {segments.map((pts, idx) => (
                     <React.Fragment key={idx}>
-                      {/* Generous invisible hit corridor */}
                       {isInteractive && (
                         <polyline
                           points={pts}
@@ -1270,16 +1350,30 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 5. ARROW & 6. LINE (solid / dashed) with draggable start & end handles!
+            // 6. ARROW & 7. LINE (static point-to-point OR ValueTracker dynamic tangent)
             if (obj.type === "arrow" || obj.type === "line") {
-              const [x1, y1] = obj.props.start;
-              const [x2, y2] = obj.props.end;
+              const lineGeom =
+                obj.type === "line"
+                  ? resolveLineEndpoints(obj, byId, boundsMap)
+                  : {
+                      start: obj.props.start,
+                      end: obj.props.end,
+                      center: [
+                        (obj.props.start[0] + obj.props.end[0]) / 2,
+                        (obj.props.start[1] + obj.props.end[1]) / 2,
+                      ] as [number, number],
+                      isDynamic: false,
+                    };
+
+              const [x1, y1] = lineGeom.start;
+              const [x2, y2] = lineGeom.end;
               const sx1 = x1;
               const sy1 = -y1;
               const sx2 = x2;
               const sy2 = -y2;
               const isArrow = obj.type === "arrow";
               const isDashed = obj.type === "line" && obj.props.dashed;
+              const isDynamicTan = lineGeom.isDynamic;
               const dashLen =
                 obj.type === "line" ? Math.max(0.06, obj.props.dashLength || 0.12) : 0;
 
@@ -1307,7 +1401,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       : undefined
                   }
                 >
-                  {/* Draggable body hit-zone */}
                   {isInteractive && (
                     <line
                       x1={sx1}
@@ -1316,10 +1409,20 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       y2={sy2}
                       stroke="transparent"
                       strokeWidth={0.32}
-                      className="cursor-grab active:cursor-grabbing"
-                      onPointerDown={(e) =>
-                        startDrag(e, "move-segment-body", obj)
+                      className={
+                        isDynamicTan
+                          ? "cursor-pointer"
+                          : "cursor-grab active:cursor-grabbing"
                       }
+                      onPointerDown={(e) => {
+                        if (isDynamicTan) {
+                          if (e.button !== 0) return;
+                          e.stopPropagation();
+                          onSelectObject?.(obj.id);
+                        } else {
+                          startDrag(e, "move-segment-body", obj);
+                        }
+                      }}
                     />
                   )}
                   {(isSelected || isHovered) && (
@@ -1328,9 +1431,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       y1={sy1}
                       x2={sx2}
                       y2={sy2}
-                      stroke="#38BDF8"
+                      stroke={isDynamicTan ? "#A855F7" : "#38BDF8"}
                       strokeWidth={isSelected ? 0.15 : 0.1}
-                      opacity={isSelected ? 0.32 : 0.18}
+                      opacity={isSelected ? 0.36 : 0.2}
                       strokeLinecap="round"
                       pointerEvents="none"
                     />
@@ -1355,8 +1458,32 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       pointerEvents="none"
                     />
                   )}
-                  {/* Draggable Start & End Endpoint Handles */}
-                  {isSelected && isInteractive && (
+                  {/* Tangent contact indicator when dynamic tangent is selected */}
+                  {isDynamicTan && isSelected && !compact && !overlayMode && (
+                    <>
+                      <circle
+                        cx={lineGeom.center[0]}
+                        cy={-lineGeom.center[1]}
+                        r={0.09}
+                        fill="#A855F7"
+                        stroke="#F8FAFC"
+                        strokeWidth={0.025}
+                        pointerEvents="none"
+                      />
+                      <text
+                        x={lineGeom.center[0]}
+                        y={-lineGeom.center[1] - 0.2}
+                        textAnchor="middle"
+                        fontSize={0.18}
+                        fill="#D8B4FE"
+                        pointerEvents="none"
+                      >
+                        ⚡ {t("stageCanvasLinkedBadge")}
+                      </text>
+                    </>
+                  )}
+                  {/* Draggable Start & End Endpoint Handles (static arrow / line only) */}
+                  {isSelected && isInteractive && !isDynamicTan && (
                     <>
                       <circle
                         cx={sx1}
@@ -1384,9 +1511,10 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 7. DOT (World coords OR axes.c2p(x, y))
+            // 8. DOT (World coords, static axes.c2p, OR dynamic ValueTracker curve point)
             if (obj.type === "dot") {
               const r = Math.max(0.07, obj.props.radius || 0.08);
+              const isDynamicDot = isDynamicCurveDot(obj);
               const isAxesBound = Boolean(obj.props.axesId);
               const dotDragKind: DragKind = isAxesBound
                 ? "move-dot-axes"
@@ -1397,7 +1525,15 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                   opacity={baseOpacity}
                   onPointerDown={
                     isInteractive
-                      ? (e) => startDrag(e, dotDragKind, obj)
+                      ? (e) => {
+                          if (isDynamicDot) {
+                            if (e.button !== 0) return;
+                            e.stopPropagation();
+                            onSelectObject?.(obj.id);
+                          } else {
+                            startDrag(e, dotDragKind, obj);
+                          }
+                        }
                       : undefined
                   }
                   onPointerEnter={
@@ -1410,10 +1546,13 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       : undefined
                   }
                   className={
-                    isInteractive ? "cursor-grab active:cursor-grabbing" : ""
+                    isInteractive
+                      ? isDynamicDot
+                        ? "cursor-pointer"
+                        : "cursor-grab active:cursor-grabbing"
+                      : ""
                   }
                 >
-                  {/* Generous invisible hit target */}
                   {isInteractive && (
                     <circle
                       cx={cx}
@@ -1428,8 +1567,8 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       cy={cy}
                       r={r + 0.13}
                       fill="none"
-                      stroke="#38BDF8"
-                      strokeWidth={isSelected ? 0.036 : 0.022}
+                      stroke={isDynamicDot ? "#A855F7" : "#38BDF8"}
+                      strokeWidth={isSelected ? 0.038 : 0.022}
                       strokeDasharray="0.09 0.06"
                     />
                   )}
@@ -1449,17 +1588,19 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       y={cy - r - 0.14}
                       textAnchor="middle"
                       fontSize={0.18}
-                      fill="#CBD5E1"
+                      fill={isDynamicDot && isSelected ? "#D8B4FE" : "#CBD5E1"}
                       pointerEvents="none"
                     >
-                      {obj.name}
+                      {isDynamicDot && isSelected
+                        ? `⚡ ${t("stageCanvasLinkedBadge")} · ${obj.name}`
+                        : obj.name}
                     </text>
                   )}
                 </g>
               );
             }
 
-            // 8. NUMBER LINE
+            // 9. NUMBER LINE
             if (obj.type === "number_line") {
               const [xMin, xMax, xStepRaw] = obj.props.xRange;
               const xStep = Math.max(0.2, Math.abs(xStepRaw || 1));
@@ -1483,7 +1624,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                   transform={`translate(${cx}, ${cy}) rotate(${svgRotDeg})`}
                   {...placementDragHandlers}
                 >
-                  {/* Invisible hit strip */}
                   {isInteractive && (
                     <rect
                       x={-halfL - 0.15}
@@ -1506,7 +1646,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       strokeDasharray="0.12 0.08"
                     />
                   )}
-                  {/* Main axis bar */}
                   <line
                     x1={-halfL}
                     y1={0}
@@ -1516,14 +1655,12 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     strokeWidth={0.042}
                     strokeLinecap="round"
                   />
-                  {/* Optional arrow tip */}
                   {obj.props.includeTip && (
                     <polygon
                       points={`${halfL + 0.12},0 ${halfL - 0.09},-0.09 ${halfL - 0.09},0.09`}
                       fill={strokeCol}
                     />
                   )}
-                  {/* Ticks & numbers */}
                   {tickVals.map((val) => {
                     const tx = -halfL + ((val - xMin) / span) * len;
                     return (
@@ -1566,7 +1703,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 9. BRACE (hugs target edge cleanly + renders non-LaTeX label in SVG or LaTeX in HTML overlay)
+            // 10. BRACE
             if (obj.type === "brace") {
               const target = byId.get(obj.props.targetId);
               const tb = target
@@ -1627,7 +1764,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 10. SURROUNDING RECTANGLE
+            // 11. SURROUNDING RECTANGLE
             if (obj.type === "surrounding_rectangle") {
               return (
                 <g key={obj.id} opacity={baseOpacity} {...selectOnlyHandlers}>
@@ -1650,7 +1787,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 11. MATH_TEX (interactive SVG hit frame; razor-sharp KaTeX HTML rendered in Layer 2!)
+            // 12. MATH_TEX (interactive SVG hit frame; razor-sharp KaTeX HTML rendered in Layer 2)
             if (obj.type === "math_tex") {
               const showBoxFrame = isSelected || isHovered || overlayMode;
               return (
@@ -1684,7 +1821,6 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     }
                     strokeDasharray={isSelected ? undefined : "0.1 0.07"}
                   />
-                  {/* Only draw raw SVG fallback text in video overlayMode */}
                   {overlayMode && (
                     <text
                       x={cx}
@@ -1714,74 +1850,78 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               );
             }
 
-            // 12. TEXT
-            const lines = (obj.props.content || "").split("\n");
-            const fontSizeWorld = Math.max(
-              0.2,
-              (obj.props.fontSize / 48) * 0.46
-            );
-            const lineHeight = fontSizeWorld * 1.25;
-            return (
-              <g key={obj.id} opacity={baseOpacity} {...placementDragHandlers}>
-                <rect
-                  x={cx - b.w / 2}
-                  y={cy - b.h / 2}
-                  width={b.w}
-                  height={b.h}
-                  rx={0.12}
-                  fill={
-                    isSelected
-                      ? "rgba(56, 189, 248, 0.13)"
-                      : isHovered
-                      ? "rgba(56, 189, 248, 0.07)"
-                      : overlayMode
-                      ? "rgba(15, 23, 42, 0.5)"
-                      : "transparent"
-                  }
-                  stroke={
-                    isSelected
-                      ? "#38BDF8"
-                      : isHovered
-                      ? "rgba(56, 189, 248, 0.55)"
-                      : overlayMode
-                      ? strokeCol
-                      : "transparent"
-                  }
-                  strokeWidth={isSelected ? 0.04 : 0.022}
-                  strokeDasharray={isSelected ? undefined : "0.1 0.06"}
-                />
-                {lines.map((ln, idx) => (
-                  <text
-                    key={idx}
-                    x={cx}
-                    y={
-                      cy +
-                      (idx - (lines.length - 1) / 2) * lineHeight +
-                      fontSizeWorld * 0.34
+            // 13. TEXT
+            if (obj.type === "text") {
+              const lines = (obj.props.content || "").split("\n");
+              const fontSizeWorld = Math.max(
+                0.2,
+                (obj.props.fontSize / 48) * 0.46
+              );
+              const lineHeight = fontSizeWorld * 1.25;
+              return (
+                <g key={obj.id} opacity={baseOpacity} {...placementDragHandlers}>
+                  <rect
+                    x={cx - b.w / 2}
+                    y={cy - b.h / 2}
+                    width={b.w}
+                    height={b.h}
+                    rx={0.12}
+                    fill={
+                      isSelected
+                        ? "rgba(56, 189, 248, 0.13)"
+                        : isHovered
+                        ? "rgba(56, 189, 248, 0.07)"
+                        : overlayMode
+                        ? "rgba(15, 23, 42, 0.5)"
+                        : "transparent"
                     }
-                    textAnchor="middle"
-                    fontSize={fontSizeWorld}
-                    fill={strokeCol}
-                    fontFamily="system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif"
-                    fontWeight={obj.props.weight === "BOLD" ? "700" : "400"}
-                    pointerEvents="none"
-                  >
-                    {ln}
-                  </text>
-                ))}
-                {!compact && !overlayMode && (isSelected || isHovered) && (
-                  <text
-                    x={cx - b.w / 2 + 0.06}
-                    y={cy - b.h / 2 - 0.09}
-                    fontSize={0.18}
-                    fill="#7DD3FC"
-                    pointerEvents="none"
-                  >
-                    {obj.name}
-                  </text>
-                )}
-              </g>
-            );
+                    stroke={
+                      isSelected
+                        ? "#38BDF8"
+                        : isHovered
+                        ? "rgba(56, 189, 248, 0.55)"
+                        : overlayMode
+                        ? strokeCol
+                        : "transparent"
+                    }
+                    strokeWidth={isSelected ? 0.04 : 0.022}
+                    strokeDasharray={isSelected ? undefined : "0.1 0.06"}
+                  />
+                  {lines.map((ln, idx) => (
+                    <text
+                      key={idx}
+                      x={cx}
+                      y={
+                        cy +
+                        (idx - (lines.length - 1) / 2) * lineHeight +
+                        fontSizeWorld * 0.34
+                      }
+                      textAnchor="middle"
+                      fontSize={fontSizeWorld}
+                      fill={strokeCol}
+                      fontFamily="system-ui, -apple-system, 'Noto Sans', 'DejaVu Sans', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+                      fontWeight={obj.props.weight === "BOLD" ? "700" : "400"}
+                      pointerEvents="none"
+                    >
+                      {ln}
+                    </text>
+                  ))}
+                  {!compact && !overlayMode && (isSelected || isHovered) && (
+                    <text
+                      x={cx - b.w / 2 + 0.06}
+                      y={cy - b.h / 2 - 0.09}
+                      fontSize={0.18}
+                      fill="#7DD3FC"
+                      pointerEvents="none"
+                    >
+                      {obj.name}
+                    </text>
+                  )}
+                </g>
+              );
+            }
+
+            return null;
           })}
 
           {/* Glowing Alignment Guide Lines during active drag */}
@@ -1822,7 +1962,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
         {!overlayMode && (
           <div className="absolute inset-0 pointer-events-none overflow-hidden">
             {document.objects.map((obj) => {
-              if (hiddenMorphIds.has(obj.id)) return null;
+              if (isNonVisualObject(obj) || hiddenMorphIds.has(obj.id)) {
+                return null;
+              }
               if (obj.type === "math_tex") {
                 const b = boundsMap.get(obj.id);
                 if (!b) return null;
@@ -1855,7 +1997,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                         />
                       ) : (
                         <span className="text-slate-500 font-mono text-[0.75em]">
-                          (空公式)
+                          {lang === "en" ? "(empty)" : "(空公式)"}
                         </span>
                       )
                     ) : (
@@ -1939,13 +2081,13 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               )}
               {dragHud.altPressed && (
                 <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-sans text-[10px]">
-                  自由微调
+                  {t("stageCanvasNoSnapHint")}
                 </span>
               )}
             </div>
             {dragHud.convertedHint && (
               <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] text-amber-200 shadow whitespace-nowrap">
-                已转为绝对坐标 (x, y)
+                {t("stageCanvasConvertedHint")}
               </span>
             )}
           </div>
@@ -1966,13 +2108,20 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           onPointerDown={(e) => e.stopPropagation()}
         >
           <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-xl bg-[#0F172A]/95 border border-slate-400/25 shadow-2xl backdrop-blur-md text-[11px] whitespace-nowrap">
-            <span className="inline-flex items-center gap-1.5 px-1.5 text-slate-300 max-w-[96px]">
+            <span className="inline-flex items-center gap-1.5 px-1.5 text-slate-300 max-w-[110px]">
               <span
                 className="w-2 h-2 rounded-full shrink-0"
                 style={{ backgroundColor: selectedObj.style.color || "#38BDF8" }}
               />
               <span className="truncate font-medium">{selectedObj.name}</span>
             </span>
+
+            {isSelectedTrackerLinked && (
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/35 text-violet-200 text-[10px] font-medium">
+                <Zap className="w-2.5 h-2.5 text-violet-300" />
+                {t("stageCanvasLinkedBadge")}
+              </span>
+            )}
 
             <span className="w-px h-3.5 bg-slate-600/60" />
 
@@ -1981,10 +2130,10 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 type="button"
                 onClick={() => openDeriveWizard(selectedObj.id)}
                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-medium bg-gradient-to-r from-sky-500/25 to-violet-500/25 hover:from-sky-500/35 hover:to-violet-500/35 text-sky-200 border border-sky-400/45 shadow-sm transition-all"
-                title="打开一键公式平滑变形推导向导"
+                title={t("outlinerDeriveTooltip")}
               >
                 <Sparkles className="w-3 h-3 text-amber-300" />
-                推导下一步
+                {t("stageCanvasDerive")}
               </button>
             )}
 
@@ -1993,10 +2142,10 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 type="button"
                 onClick={handleCenterSelected}
                 className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-slate-300 hover:text-sky-200 hover:bg-slate-700/70 transition-colors"
-                title="居中至世界坐标原点 (0, 0)"
+                title={`${t("stageCanvasCenter")} (0, 0)`}
               >
                 <Crosshair className="w-3 h-3" />
-                <span className="hidden sm:inline">居中</span>
+                <span className="hidden sm:inline">{t("stageCanvasCenter")}</span>
               </button>
             )}
 
@@ -2004,17 +2153,17 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               type="button"
               onClick={handleDuplicateSelected}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition-colors"
-              title="复制此积木 (Ctrl+D)"
+              title={t("outlinerDuplicateTooltip")}
             >
               <Copy className="w-3 h-3" />
-              <span className="hidden sm:inline">复制</span>
+              <span className="hidden sm:inline">{t("stageCanvasDuplicate")}</span>
             </button>
 
             <button
               type="button"
               onClick={handleDeleteSelected}
               className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/20 transition-colors"
-              title="删除此积木 (Delete)"
+              title={t("outlinerDeleteTooltip")}
             >
               <Trash2 className="w-3 h-3" />
             </button>

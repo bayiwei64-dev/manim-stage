@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ParseSceneResult, SceneDocument } from "./types";
+import type { Language, ParseSceneResult, SceneDocument } from "./types";
 
 export const objectTypeSchema = z.enum([
   "math_tex",
@@ -14,6 +14,8 @@ export const objectTypeSchema = z.enum([
   "line",
   "brace",
   "number_line",
+  "value_tracker",
+  "area",
 ]);
 
 export const animationTypeSchema = z.enum([
@@ -29,6 +31,7 @@ export const animationTypeSchema = z.enum([
   "grow_from_center",
   "scale",
   "set_color",
+  "set_value",
 ]);
 
 export const direction2DSchema = z.enum(["UP", "DOWN", "LEFT", "RIGHT"]);
@@ -58,7 +61,10 @@ export const aspectRatioSchema = z.enum(["16:9", "9:16", "1:1"]);
 
 export const hexColorSchema = z
   .string()
-  .regex(/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/, "颜色必须是有效的十六进制格式（例如 #38BDF8）");
+  .regex(
+    /^#([0-9a-fA-F]{6}|[0-9a-fA-F]{3})$/,
+    "颜色必须是有效的十六进制格式（例如 #38BDF8）",
+  );
 
 export const placementSpecSchema = z.discriminatedUnion("mode", [
   z.object({
@@ -157,6 +163,8 @@ export const dotPropsSchema = z.object({
   fillOpacity: z.number().finite().min(0).max(1),
   axesId: z.string().optional(),
   dataCoords: vec2Schema.optional(),
+  functionPlotId: z.string().optional(),
+  trackerId: z.string().optional(),
 });
 
 export const linePropsSchema = z.object({
@@ -165,6 +173,11 @@ export const linePropsSchema = z.object({
   dashed: z.boolean(),
   dashLength: z.number().finite().positive("虚线长度必须大于 0").max(2),
   strokeWidth: z.number().finite().min(0.5).max(20),
+  mode: z.enum(["points", "tangent"]).optional(),
+  axesId: z.string().optional(),
+  functionPlotId: z.string().optional(),
+  trackerId: z.string().optional(),
+  tangentLength: z.number().finite().positive("切线长度必须大于 0").max(16).optional(),
 });
 
 export const bracePropsSchema = z.object({
@@ -181,6 +194,22 @@ export const numberLinePropsSchema = z.object({
   includeNumbers: z.boolean(),
   includeTip: z.boolean(),
   rotation: z.number().finite().min(-360).max(360),
+});
+
+export const valueTrackerPropsSchema = z.object({
+  initialValue: z.number().finite(),
+  min: z.number().finite(),
+  max: z.number().finite(),
+  step: z.number().finite().positive("步长必须大于 0"),
+});
+
+export const areaPropsSchema = z.object({
+  axesId: z.string(),
+  functionPlotId: z.string(),
+  xMin: z.number().finite(),
+  xMax: z.number().finite(),
+  trackerId: z.string().optional(),
+  opacity: z.number().finite().min(0).max(1),
 });
 
 const baseObjectFields = {
@@ -263,6 +292,18 @@ export const numberLineObjectSchema = z.object({
   props: numberLinePropsSchema,
 });
 
+export const valueTrackerObjectSchema = z.object({
+  ...baseObjectFields,
+  type: z.literal("value_tracker"),
+  props: valueTrackerPropsSchema,
+});
+
+export const areaObjectSchema = z.object({
+  ...baseObjectFields,
+  type: z.literal("area"),
+  props: areaPropsSchema,
+});
+
 export const sceneObjectSchema = z.discriminatedUnion("type", [
   mathTexObjectSchema,
   textObjectSchema,
@@ -276,6 +317,8 @@ export const sceneObjectSchema = z.discriminatedUnion("type", [
   lineObjectSchema,
   braceObjectSchema,
   numberLineObjectSchema,
+  valueTrackerObjectSchema,
+  areaObjectSchema,
 ]);
 
 export const timelineActionSchema = z.object({
@@ -318,7 +361,10 @@ export const sceneSettingsSchema = z.object({
   sceneClassName: z
     .string()
     .min(1, "场景类名不能为空")
-    .regex(/^[A-Za-z_][A-Za-z0-9_]*$/, "场景类名必须是合法的 Python 标识符（如 MyScene）"),
+    .regex(
+      /^[A-Za-z_][A-Za-z0-9_]*$/,
+      "场景类名必须是合法的 Python 标识符（如 MyScene）",
+    ),
   backgroundColor: hexColorSchema,
   aspectRatio: aspectRatioSchema,
   defaultFont: z.string().optional(),
@@ -332,16 +378,22 @@ export const sceneDocumentSchema = z.object({
   timeline: z.array(timelineStepSchema),
 });
 
-export function parseSceneDocument(input: unknown): ParseSceneResult {
+export function parseSceneDocument(
+  input: unknown,
+  lang: Language = "zh",
+): ParseSceneResult {
   let raw: unknown = input;
   if (typeof input === "string") {
     try {
       raw = JSON.parse(input);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const zhErr = `JSON 解析失败：${msg}`;
+      const enErr = `Failed to parse JSON: ${msg}`;
       return {
         ok: false,
-        error: `JSON 解析失败：${msg}`,
+        error: lang === "en" ? enErr : zhErr,
+        errorEn: enErr,
         issues: [{ path: "$", message: msg }],
       };
     }
@@ -361,13 +413,17 @@ export function parseSceneDocument(input: unknown): ParseSceneResult {
   }));
 
   const first = issues[0];
-  const summary = first
+  const zhSummary = first
     ? `场景数据校验失败（${first.path}）：${first.message}`
     : "场景数据校验失败";
+  const enSummary = first
+    ? `Scene validation failed at "${first.path}": ${first.message}`
+    : "Scene validation failed";
 
   return {
     ok: false,
-    error: summary,
+    error: lang === "en" ? enSummary : zhSummary,
+    errorEn: enSummary,
     issues,
   };
 }
