@@ -599,6 +599,19 @@ def _is_external_macos_dep(dep: str) -> bool:
     return dep.startswith(MACOS_EXTERNAL_LIB_PREFIXES)
 
 
+def _otool_install_id(binary: Path) -> str | None:
+    res = subprocess.run(
+        ["otool", "-D", str(binary)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return None
+    lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    return lines[1] if len(lines) >= 2 else None
+
+
 def _otool_dependencies(binary: Path) -> list[str]:
     res = subprocess.run(
         ["otool", "-L", str(binary)],
@@ -608,15 +621,22 @@ def _otool_dependencies(binary: Path) -> list[str]:
     )
     if res.returncode != 0:
         return []
+    install_id = _otool_install_id(binary)
     deps: list[str] = []
+    skipped_id = False
     lines = res.stdout.splitlines()
     for line in lines[1:]:
         stripped = line.strip()
         if not stripped:
             continue
         dep_path = stripped.split(" (", 1)[0].strip()
-        if dep_path:
-            deps.append(dep_path)
+        if not dep_path:
+            continue
+        # For .dylib binaries, the first entry in `otool -L` is the library's own LC_ID_DYLIB, not a load dependency.
+        if install_id and not skipped_id and dep_path == install_id:
+            skipped_id = True
+            continue
+        deps.append(dep_path)
     return deps
 
 
@@ -769,6 +789,20 @@ def _bundle_macos_native_libs(runtime_dir: Path) -> None:
                     f"{res.stderr.strip() or res.stdout.strip()}",
                     flush=True,
                 )
+
+    # Rewrite any bundled .dylib self install-IDs (LC_ID_DYLIB) that still point to Homebrew/local paths
+    # so both LC_ID_DYLIB and LC_LOAD_DYLIB are 100% self-contained @loader_path references.
+    for binary in _iter_macos_macho_binaries(site_packages):
+        if binary.suffix != ".dylib":
+            continue
+        install_id = _otool_install_id(binary)
+        if install_id and _is_external_macos_dep(install_id):
+            binary.chmod(binary.stat().st_mode | stat.S_IWUSR | stat.S_IRUSR | stat.S_IXUSR)
+            subprocess.run(
+                ["install_name_tool", "-id", f"@loader_path/{binary.name}", str(binary)],
+                check=True,
+            )
+            _codesign_macos_adhoc(binary)
 
     # Verify whether any external references remain; if so, relink via otool/install_name_tool/codesign
     remaining = [
