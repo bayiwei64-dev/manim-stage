@@ -3,28 +3,35 @@ import {
   AlertTriangle,
   CheckCircle2,
   Info,
-  Lightbulb,
   X,
   XCircle,
 } from "lucide-react";
-import { compileScene } from "./core";
+import { compileScene, type RenderQuality } from "./core";
 import { getLocalizedDiagnostic, useI18n } from "./i18n";
+import { useAutosave } from "./hooks/useAutosave";
+import { useBreakpoint } from "./hooks/useBreakpoint";
+import { useFlowStep } from "./hooks/useFlowStep";
 import { useSceneStore } from "./store/useSceneStore";
 import { useWorkbenchStore } from "./store/useWorkbenchStore";
+import { AppShell } from "./components/Shell/AppShell";
 import { TopBar } from "./components/TopBar/TopBar";
-import { LeftSidebar } from "./components/Sidebar/LeftSidebar";
+import { StepBar } from "./components/StepBar/StepBar";
+import { IconRail } from "./components/Rail/IconRail";
+import { DrawerHost } from "./components/Drawer/DrawerHost";
+import { AllBlocksPanel } from "./components/Drawer/AllBlocksPanel";
 import { CenterStage } from "./components/Stage/CenterStage";
-import { RightInspector } from "./components/Inspector/RightInspector";
-import { TimelinePanel } from "./components/Timeline/TimelinePanel";
+import { Storyboard } from "./components/Storyboard/Storyboard";
+import { CodeDrawer } from "./components/Code/CodeDrawer";
+import { LogDrawer } from "./components/Logs/LogDrawer";
+import { SceneSettingsModal } from "./components/Modals/SceneSettingsModal";
 import { EnvDoctorModal } from "./components/Modals/EnvDoctorModal";
 import { TemplateGalleryModal } from "./components/Modals/TemplateGalleryModal";
 import { ProjectsModal } from "./components/Modals/ProjectsModal";
 import { ShortcutsModal } from "./components/Modals/ShortcutsModal";
 import { PlaygroundModal } from "./components/Modals/PlaygroundModal";
 
-const DEFAULT_LEFT_WIDTH = 264;
-const DEFAULT_RIGHT_WIDTH = 332;
-const DEFAULT_TIMELINE_HEIGHT = 224;
+const MIN_STORYBOARD_HEIGHT = 132;
+const MAX_STORYBOARD_HEIGHT = 360;
 
 function isEditableElement(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -37,47 +44,71 @@ function isEditableElement(target: EventTarget | null): boolean {
 
 export const App: React.FC = () => {
   const { lang, t } = useI18n();
+  const bp = useBreakpoint();
+
   const document = useSceneStore((s) => s.document);
   const duplicateObject = useSceneStore((s) => s.duplicateObject);
   const deleteObject = useSceneStore((s) => s.deleteObject);
 
-  const {
-    isPlayground,
-    selection,
-    codeEditUnlocked,
-    customCode,
-    envReport,
-    focusMode,
-    autoRender,
-    renderStatus,
-    lastRenderedCode,
-    onboardingDismissed,
-    shortcutsModalOpen,
-    checkEnv,
-    startRender,
-    selectObject,
-    selectAction,
-    selectStep,
-    selectSettings,
-    setStageView,
-    toggleFocusMode,
-    setShortcutsModalOpen,
-    setTemplateGalleryOpen,
-    setProjectsModalOpen,
-    setEnvModalOpen,
-    setPlaygroundModalOpen,
-    dismissOnboarding,
-    toast,
-    dismissToast,
-    showToast,
-  } = useWorkbenchStore();
+  const isPlayground = useWorkbenchStore((s) => s.isPlayground);
+  const activeStep = useWorkbenchStore((s) => s.activeStep);
+  const setActiveStep = useWorkbenchStore((s) => s.setActiveStep);
+  const toggleDrawerCollapsed = useWorkbenchStore(
+    (s) => s.toggleDrawerCollapsed
+  );
+  const allBlocksOpen = useWorkbenchStore((s) => s.allBlocksOpen);
+  const setAllBlocksOpen = useWorkbenchStore((s) => s.setAllBlocksOpen);
+  const codeDrawerOpen = useWorkbenchStore((s) => s.codeDrawerOpen);
+  const setCodeDrawerOpen = useWorkbenchStore((s) => s.setCodeDrawerOpen);
+  const toggleCodeDrawer = useWorkbenchStore((s) => s.toggleCodeDrawer);
+  const showLogDrawer = useWorkbenchStore((s) => s.showLogDrawer);
+  const setShowLogDrawer = useWorkbenchStore((s) => s.setShowLogDrawer);
+  const sceneSettingsOpen = useWorkbenchStore((s) => s.sceneSettingsOpen);
+  const setSceneSettingsOpen = useWorkbenchStore((s) => s.setSceneSettingsOpen);
+  const preferredExport = useWorkbenchStore((s) => s.preferredExport);
 
-  const [leftWidth, setLeftWidth] = useState(DEFAULT_LEFT_WIDTH);
-  const [rightWidth, setRightWidth] = useState(DEFAULT_RIGHT_WIDTH);
-  const [timelineHeight, setTimelineHeight] = useState(DEFAULT_TIMELINE_HEIGHT);
-  const [activeResize, setActiveResize] = useState<
-    "left" | "right" | "timeline" | null
-  >(null);
+  const selection = useWorkbenchStore((s) => s.selection);
+  const codeEditUnlocked = useWorkbenchStore((s) => s.codeEditUnlocked);
+  const customCode = useWorkbenchStore((s) => s.customCode);
+  const envReport = useWorkbenchStore((s) => s.envReport);
+  const focusMode = useWorkbenchStore((s) => s.focusMode);
+  const setFocusMode = useWorkbenchStore((s) => s.setFocusMode);
+  const autoRender = useWorkbenchStore((s) => s.autoRender);
+  const renderStatus = useWorkbenchStore((s) => s.renderStatus);
+  const exportingMedia = useWorkbenchStore((s) => s.exportingMedia);
+  const lastRenderedCode = useWorkbenchStore((s) => s.lastRenderedCode);
+
+  const shortcutsModalOpen = useWorkbenchStore((s) => s.shortcutsModalOpen);
+  const templateGalleryOpen = useWorkbenchStore((s) => s.templateGalleryOpen);
+  const projectsModalOpen = useWorkbenchStore((s) => s.projectsModalOpen);
+  const envModalOpen = useWorkbenchStore((s) => s.envModalOpen);
+  const playgroundModalOpen = useWorkbenchStore((s) => s.playgroundModalOpen);
+
+  const checkEnv = useWorkbenchStore((s) => s.checkEnv);
+  const startRender = useWorkbenchStore((s) => s.startRender);
+  const exportTransparentMedia = useWorkbenchStore(
+    (s) => s.exportTransparentMedia
+  );
+  const selectObject = useWorkbenchStore((s) => s.selectObject);
+  const selectAction = useWorkbenchStore((s) => s.selectAction);
+  const selectStep = useWorkbenchStore((s) => s.selectStep);
+  const selectSettings = useWorkbenchStore((s) => s.selectSettings);
+  const setStageView = useWorkbenchStore((s) => s.setStageView);
+  const toggleFocusMode = useWorkbenchStore((s) => s.toggleFocusMode);
+  const setShortcutsModalOpen = useWorkbenchStore(
+    (s) => s.setShortcutsModalOpen
+  );
+  const setTemplateGalleryOpen = useWorkbenchStore(
+    (s) => s.setTemplateGalleryOpen
+  );
+  const setProjectsModalOpen = useWorkbenchStore((s) => s.setProjectsModalOpen);
+  const setEnvModalOpen = useWorkbenchStore((s) => s.setEnvModalOpen);
+  const setPlaygroundModalOpen = useWorkbenchStore(
+    (s) => s.setPlaygroundModalOpen
+  );
+  const toast = useWorkbenchStore((s) => s.toast);
+  const dismissToast = useWorkbenchStore((s) => s.dismissToast);
+  const showToast = useWorkbenchStore((s) => s.showToast);
 
   const compiled = useMemo(
     () =>
@@ -90,9 +121,64 @@ export const App: React.FC = () => {
   const effectiveCode =
     codeEditUnlocked && customCode !== null ? customCode : compiled.code;
 
-  const isRendering = renderStatus === "queued" || renderStatus === "running";
+  const isRendering =
+    renderStatus === "queued" || renderStatus === "running" || exportingMedia;
 
-  // Startup initialization
+  // Guided 3-step auto-advance & coach progression (§4.2 & §4.4)
+  const flow = useFlowStep(effectiveCode);
+
+  // Debounced 1500ms autosave for active local project (§5.2)
+  const { saveNow, retrySave } = useAutosave();
+
+  // Storyboard height: step-aware default with manual drag override (132-360px)
+  const defaultStoryboardHeight =
+    activeStep === 2
+      ? bp.metrics.storyboardExpandedHeight
+      : bp.metrics.storyboardCompactHeight;
+  const [customStoryboardHeight, setCustomStoryboardHeight] = useState<
+    number | null
+  >(null);
+  const [isResizingStoryboard, setIsResizingStoryboard] = useState(false);
+
+  // Reset manual storyboard override when switching step so Step ② expands smoothly
+  useEffect(() => {
+    setCustomStoryboardHeight(null);
+  }, [activeStep]);
+
+  const storyboardHeight = customStoryboardHeight ?? defaultStoryboardHeight;
+
+  const handleStoryboardResizeStart = useCallback(
+    (e: React.PointerEvent) => {
+      e.preventDefault();
+      setIsResizingStoryboard(true);
+      const startY = e.clientY;
+      const startH = storyboardHeight;
+
+      const onMove = (ev: PointerEvent) => {
+        const next = Math.max(
+          MIN_STORYBOARD_HEIGHT,
+          Math.min(MAX_STORYBOARD_HEIGHT, startH - (ev.clientY - startY))
+        );
+        setCustomStoryboardHeight(next);
+      };
+
+      const onUp = () => {
+        setIsResizingStoryboard(false);
+        window.removeEventListener("pointermove", onMove);
+        window.removeEventListener("pointerup", onUp);
+      };
+
+      window.addEventListener("pointermove", onMove);
+      window.addEventListener("pointerup", onUp);
+    },
+    [storyboardHeight]
+  );
+
+  const handleStoryboardHeightReset = useCallback(() => {
+    setCustomStoryboardHeight(null);
+  }, []);
+
+  // Startup initialization (§6 #53)
   useEffect(() => {
     void checkEnv({ autoOpenOnMissing: true });
     const initialObjects = useSceneStore.getState().document.objects;
@@ -102,66 +188,90 @@ export const App: React.FC = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const handleTriggerRender = useCallback(() => {
-    if (isPlayground) {
-      setPlaygroundModalOpen(true);
-      return;
-    }
-
-    if (!codeEditUnlocked && compiled.hasErrors) {
-      const firstErr = compiled.diagnostics.find((d) => d.severity === "error");
-      if (firstErr) {
-        if (firstErr.actionId && firstErr.stepId) {
-          selectAction(firstErr.stepId, firstErr.actionId);
-        } else if (firstErr.nodeId) {
-          selectObject(firstErr.nodeId);
-        } else if (firstErr.stepId) {
-          selectStep(firstErr.stepId);
-        }
-        showToast(
-          t("toastCompileError", {
-            message: getLocalizedDiagnostic(firstErr, lang),
-          }),
-          "error"
-        );
-      } else {
-        showToast(t("toastFixErrorsFirst"), "error");
+  // Unified guarded render / export trigger (§5.5 & §5.24)
+  const handleTriggerRender = useCallback(
+    (opts?: { qualityOverride?: RenderQuality }) => {
+      if (isPlayground) {
+        setPlaygroundModalOpen(true);
+        return;
       }
-      return;
-    }
 
-    const requiresLatex = codeEditUnlocked
-      ? /\b(MathTex|Tex)\s*\(/.test(effectiveCode)
-      : compiled.requiresLatex;
+      if (!codeEditUnlocked && compiled.hasErrors) {
+        const firstErr = compiled.diagnostics.find(
+          (d) => d.severity === "error"
+        );
+        if (firstErr) {
+          if (firstErr.actionId && firstErr.stepId) {
+            selectAction(firstErr.stepId, firstErr.actionId);
+          } else if (firstErr.nodeId) {
+            selectObject(firstErr.nodeId);
+          } else if (firstErr.stepId) {
+            selectStep(firstErr.stepId);
+          }
+          showToast(
+            t("toastCompileError", {
+              message: getLocalizedDiagnostic(firstErr, lang),
+            }),
+            "error"
+          );
+        } else {
+          showToast(t("toastFixErrorsFirst"), "error");
+        }
+        return;
+      }
 
-    void startRender({
-      code: effectiveCode,
-      sceneClassName: document.settings.sceneClassName,
-      aspectRatio: document.settings.aspectRatio,
-      outputFormat: "mp4",
-      transparent: false,
-      requiresLatex,
-    });
-  }, [
-    isPlayground,
-    setPlaygroundModalOpen,
-    codeEditUnlocked,
-    compiled.hasErrors,
-    compiled.diagnostics,
-    compiled.requiresLatex,
-    effectiveCode,
-    document.settings.sceneClassName,
-    document.settings.aspectRatio,
-    selectAction,
-    selectObject,
-    selectStep,
-    showToast,
-    startRender,
-    lang,
-    t,
-  ]);
+      const requiresLatex = codeEditUnlocked
+        ? /\b(MathTex|Tex)\s*\(/.test(effectiveCode)
+        : compiled.requiresLatex;
 
-  // Debounced Auto-Render (disabled in Playground mode)
+      // Draft preview override (PlayerBar ▶ / Auto-preview) or standard MP4 render
+      if (opts?.qualityOverride || preferredExport === "mp4") {
+        void startRender({
+          code: effectiveCode,
+          sceneClassName: document.settings.sceneClassName,
+          aspectRatio: document.settings.aspectRatio,
+          outputFormat: "mp4",
+          transparent: false,
+          requiresLatex,
+          qualityOverride: opts?.qualityOverride,
+        });
+        return;
+      }
+
+      // Non-MP4 preferredExport routes through exportTransparentMedia with EXPLICIT transparent flag (§5.5)
+      if (preferredExport === "gif") {
+        void exportTransparentMedia("gif", { transparent: false });
+      } else if (preferredExport === "webm_t") {
+        void exportTransparentMedia("webm", { transparent: true });
+      } else if (preferredExport === "gif_t") {
+        void exportTransparentMedia("gif", { transparent: true });
+      } else if (preferredExport === "png_t") {
+        void exportTransparentMedia("png", { transparent: true });
+      }
+    },
+    [
+      isPlayground,
+      setPlaygroundModalOpen,
+      codeEditUnlocked,
+      compiled.hasErrors,
+      compiled.diagnostics,
+      compiled.requiresLatex,
+      effectiveCode,
+      preferredExport,
+      document.settings.sceneClassName,
+      document.settings.aspectRatio,
+      selectAction,
+      selectObject,
+      selectStep,
+      showToast,
+      startRender,
+      exportTransparentMedia,
+      lang,
+      t,
+    ]
+  );
+
+  // Debounced Auto-Render (1200ms, disabled in Playground mode)
   const lastAutoTriggeredCodeRef = useRef<string | null>(null);
   useEffect(() => {
     if (!autoRender || isPlayground) {
@@ -175,7 +285,7 @@ export const App: React.FC = () => {
 
     const timer = setTimeout(() => {
       lastAutoTriggeredCodeRef.current = effectiveCode;
-      handleTriggerRender();
+      handleTriggerRender({ qualityOverride: "draft" });
     }, 1200);
 
     return () => clearTimeout(timer);
@@ -190,62 +300,92 @@ export const App: React.FC = () => {
     handleTriggerRender,
   ]);
 
-  // Drag resize handlers
-  const beginResize = useCallback(
-    (which: "left" | "right" | "timeline") => (e: React.PointerEvent) => {
-      e.preventDefault();
-      setActiveResize(which);
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const startLeft = leftWidth;
-      const startRight = rightWidth;
-      const startTimeline = timelineHeight;
-
-      const onMove = (ev: PointerEvent) => {
-        if (which === "left") {
-          setLeftWidth(Math.max(220, Math.min(360, startLeft + (ev.clientX - startX))));
-        } else if (which === "right") {
-          setRightWidth(Math.max(280, Math.min(440, startRight - (ev.clientX - startX))));
-        } else {
-          setTimelineHeight(Math.max(170, Math.min(340, startTimeline - (ev.clientY - startY))));
-        }
-      };
-
-      const onUp = () => {
-        setActiveResize(null);
-        window.removeEventListener("pointermove", onMove);
-        window.removeEventListener("pointerup", onUp);
-      };
-
-      window.addEventListener("pointermove", onMove);
-      window.addEventListener("pointerup", onUp);
-    },
-    [leftWidth, rightWidth, timelineHeight]
-  );
-
-  // Global keyboard shortcuts
+  // Global keyboard shortcuts (§5.24, §8.2, §9.2)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
+      const keyLower = e.key.toLowerCase();
 
+      // Ctrl+Enter works everywhere (including CodeMirror & inputs)
       if (mod && e.key === "Enter") {
         e.preventDefault();
+        setActiveStep(3, "auto");
         handleTriggerRender();
         return;
       }
 
+      // Ctrl+S works BEFORE isEditableElement check (§5.24)
+      if (mod && keyLower === "s") {
+        e.preventDefault();
+        saveNow();
+        return;
+      }
+
+      // Escape: close modals/drawers first; blur if inside an input (§5.24); else close card
       if (e.key === "Escape") {
-        setShortcutsModalOpen(false);
-        setTemplateGalleryOpen(false);
-        setProjectsModalOpen(false);
-        setEnvModalOpen(false);
-        setPlaygroundModalOpen(false);
+        const hadModal =
+          shortcutsModalOpen ||
+          templateGalleryOpen ||
+          projectsModalOpen ||
+          envModalOpen ||
+          playgroundModalOpen ||
+          sceneSettingsOpen;
+
+        if (hadModal) {
+          setShortcutsModalOpen(false);
+          setTemplateGalleryOpen(false);
+          setProjectsModalOpen(false);
+          setEnvModalOpen(false);
+          setPlaygroundModalOpen(false);
+          setSceneSettingsOpen(false);
+          return;
+        }
+        if (allBlocksOpen) {
+          setAllBlocksOpen(false);
+          return;
+        }
+        if (codeDrawerOpen) {
+          setCodeDrawerOpen(false);
+          return;
+        }
+        if (showLogDrawer) {
+          setShowLogDrawer(false);
+          return;
+        }
+        if (focusMode) {
+          setFocusMode(false);
+          return;
+        }
+        if (isEditableElement(e.target)) {
+          (e.target as HTMLElement).blur();
+          return;
+        }
+        if (selection.kind !== "settings") {
+          selectSettings();
+        }
         return;
       }
 
       if (isEditableElement(e.target)) return;
 
-      const keyLower = e.key.toLowerCase();
+      // Alt+1 / Alt+2 / Alt+3 matched via e.code for macOS compatibility (§5.24)
+      if (e.altKey && !mod) {
+        if (e.code === "Digit1") {
+          e.preventDefault();
+          setActiveStep(1, "user");
+          return;
+        }
+        if (e.code === "Digit2") {
+          e.preventDefault();
+          setActiveStep(2, "user");
+          return;
+        }
+        if (e.code === "Digit3") {
+          e.preventDefault();
+          setActiveStep(3, "user");
+          return;
+        }
+      }
 
       if (mod && keyLower === "z" && !e.shiftKey) {
         e.preventDefault();
@@ -284,20 +424,26 @@ export const App: React.FC = () => {
             } else {
               selectSettings();
             }
-            showToast(t("toastDeletedObject", { name: target.name }), "info");
+            showToast(t("toastDeletedUndo", { name: target.name }), "info", {
+              label: t("toastUndoAction"),
+              onClick: () => useSceneStore.temporal.getState().undo(),
+            });
           }
         }
         return;
       }
 
-      if (e.key === "1") {
+      if (e.key === "[") {
+        e.preventDefault();
+        toggleDrawerCollapsed();
+      } else if (e.key === "1") {
         setStageView("canvas");
       } else if (e.key === "2") {
         setStageView("video");
       } else if (e.key === "3") {
-        setStageView("split");
+        toggleCodeDrawer(false);
       } else if (e.key === "4") {
-        setStageView("code");
+        toggleCodeDrawer(true);
       } else if (keyLower === "f") {
         toggleFocusMode();
       } else if (e.key === "?") {
@@ -310,167 +456,155 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     handleTriggerRender,
+    saveNow,
     selection,
     duplicateObject,
     deleteObject,
     selectObject,
     selectSettings,
+    setActiveStep,
     setStageView,
+    toggleDrawerCollapsed,
+    toggleCodeDrawer,
     toggleFocusMode,
     shortcutsModalOpen,
+    templateGalleryOpen,
+    projectsModalOpen,
+    envModalOpen,
+    playgroundModalOpen,
+    sceneSettingsOpen,
+    allBlocksOpen,
+    codeDrawerOpen,
+    showLogDrawer,
+    focusMode,
     setShortcutsModalOpen,
     setTemplateGalleryOpen,
     setProjectsModalOpen,
     setEnvModalOpen,
     setPlaygroundModalOpen,
+    setSceneSettingsOpen,
+    setAllBlocksOpen,
+    setCodeDrawerOpen,
+    setShowLogDrawer,
+    setFocusMode,
     showToast,
     lang,
     t,
   ]);
 
   return (
-    <div
-      className={`h-screen w-screen overflow-hidden flex flex-col bg-[#0B1120] text-slate-100 ${
-        activeResize === "timeline"
-          ? "cursor-row-resize select-none"
-          : activeResize
-          ? "cursor-col-resize select-none"
-          : ""
-      }`}
-    >
-      {/* Slimmed-Down Bilingual Top Bar */}
-      <TopBar
-        compiled={compiled}
-        effectiveCode={effectiveCode}
-        onTriggerRender={handleTriggerRender}
-      />
-
-      {/* Subtle Dismissible Beginner Quick-Guide Banner */}
-      {!onboardingDismissed && !focusMode && (
-        <div className="shrink-0 bg-gradient-to-r from-[#111E36] via-[#152544] to-[#111E36] border-b border-sky-400/20 px-4 py-1.5 flex items-center justify-between gap-3 text-xs">
-          <div className="flex items-center gap-2 text-slate-200 min-w-0">
-            <Lightbulb className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-            <span className="truncate">
-              <strong className="text-sky-300">{t("onboardingPrefix")}</strong>{" "}
-              {t("onboardingBody")}
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={dismissOnboarding}
-            className="shrink-0 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 border border-sky-400/30 transition-colors"
-          >
-            {t("onboardingDismiss")}
-          </button>
-        </div>
-      )}
-
-      {/* Main Resizable 4-Pane Workbench */}
-      <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Left Pane: 14-Block Library + Scene Outliner */}
-        {!focusMode && (
-          <>
-            <LeftSidebar compiled={compiled} width={leftWidth} />
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              onPointerDown={beginResize("left")}
-              onDoubleClick={() => setLeftWidth(DEFAULT_LEFT_WIDTH)}
-              className={`studio-resizer-x ${
-                activeResize === "left" ? "studio-resizer-active" : ""
-              }`}
-            />
-          </>
-        )}
-
-        {/* Center Column: Stage + Resizable Bottom Timeline */}
-        <main className="flex-1 min-w-0 min-h-0 flex flex-col overflow-hidden">
+    <>
+      <AppShell
+        topBar={
+          <TopBar
+            effectiveCode={effectiveCode}
+            onSaveNow={() => saveNow()}
+            onRetrySave={() => retrySave()}
+            onTriggerRender={() => {
+              setActiveStep(3, "auto");
+              handleTriggerRender();
+            }}
+          />
+        }
+        stepBar={
+          <StepBar
+            compiled={compiled}
+            effectiveCode={effectiveCode}
+            step1Done={flow.step1Done}
+            step2Done={flow.step2Done}
+            step3Done={flow.step3Done}
+            nudgeStep2={flow.nudgeStep2}
+            onTriggerRender={handleTriggerRender}
+          />
+        }
+        rail={<IconRail />}
+        drawer={
+          <DrawerHost
+            compiled={compiled}
+            effectiveCode={effectiveCode}
+            onTriggerRender={handleTriggerRender}
+          />
+        }
+        expandedDrawer={<AllBlocksPanel />}
+        stage={
           <CenterStage
             compiled={compiled}
             effectiveCode={effectiveCode}
             onTriggerRender={handleTriggerRender}
           />
-
-          <div
-            role="separator"
-            aria-orientation="horizontal"
-            onPointerDown={beginResize("timeline")}
-            onDoubleClick={() => setTimelineHeight(DEFAULT_TIMELINE_HEIGHT)}
-            className={`studio-resizer-y ${
-              activeResize === "timeline" ? "studio-resizer-active" : ""
-            }`}
+        }
+        storyboard={
+          <Storyboard
+            compiled={compiled}
+            height={storyboardHeight}
+            onTriggerRender={handleTriggerRender}
           />
-
-          <div
-            style={{ height: `${timelineHeight}px` }}
-            className="shrink-0 min-h-0 overflow-hidden"
-          >
-            <TimelinePanel compiled={compiled} height={timelineHeight} />
-          </div>
-        </main>
-
-        {/* Right Pane: Context-Sensitive Inspector */}
-        {!focusMode && (
+        }
+        mainOverlays={
           <>
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              onPointerDown={beginResize("right")}
-              onDoubleClick={() => setRightWidth(DEFAULT_RIGHT_WIDTH)}
-              className={`studio-resizer-x ${
-                activeResize === "right" ? "studio-resizer-active" : ""
-              }`}
-            />
-            <RightInspector compiled={compiled} width={rightWidth} />
+            <CodeDrawer compiled={compiled} effectiveCode={effectiveCode} />
+            <LogDrawer />
           </>
-        )}
-      </div>
+        }
+        storyboardHeight={storyboardHeight}
+        onStoryboardResizeStart={handleStoryboardResizeStart}
+        onStoryboardHeightReset={handleStoryboardHeightReset}
+        isResizingStoryboard={isResizingStoryboard}
+      />
 
-      {/* Studio Modals */}
+      {/* Warm-Light Modals */}
+      <SceneSettingsModal />
       <EnvDoctorModal />
       <TemplateGalleryModal />
       <ProjectsModal />
       <ShortcutsModal />
       <PlaygroundModal effectiveCode={effectiveCode} />
 
-      {/* Non-intrusive Toast Notification */}
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm">
+      {/* Warm-Light Bottom-Center Toast with optional Undo action (§5.22 & §8.3) */}
+      {toast ? (
+        <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-toast pointer-events-none px-4">
           <div
-            className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md text-xs font-medium ${
-              toast.tone === "success"
-                ? "bg-[#0F2420]/95 border-emerald-500/40 text-emerald-100"
-                : toast.tone === "warning"
-                ? "bg-[#261D0D]/95 border-amber-500/40 text-amber-100"
-                : toast.tone === "error"
-                ? "bg-[#261019]/95 border-rose-500/45 text-rose-100"
-                : "bg-[#131C31]/95 border-sky-400/35 text-slate-100"
-            }`}
+            role={toast.tone === "error" ? "alert" : "status"}
+            aria-live={toast.tone === "error" ? "assertive" : "polite"}
+            className="pointer-events-auto flex items-center gap-2.5 pl-3.5 pr-2.5 py-2 rounded-[16px] bg-ms-surface border border-ms-line shadow-ms-3 text-[13.5px] font-semibold text-ms-ink animate-ms-pop max-w-[90vw]"
           >
-            {toast.tone === "success" && (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            {toast.tone === "success" ? (
+              <CheckCircle2 className="w-4 h-4 text-mint-700 shrink-0" />
+            ) : toast.tone === "warning" ? (
+              <AlertTriangle className="w-4 h-4 text-sun-800 shrink-0" />
+            ) : toast.tone === "error" ? (
+              <XCircle className="w-4 h-4 text-rose2-700 shrink-0" />
+            ) : (
+              <Info className="w-4 h-4 text-sky2-700 shrink-0" />
             )}
-            {toast.tone === "warning" && (
-              <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-            )}
-            {toast.tone === "error" && (
-              <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
-            )}
-            {toast.tone === "info" && (
-              <Info className="w-4 h-4 text-sky-400 shrink-0" />
-            )}
+
             <span className="leading-snug">{toast.message}</span>
+
+            {toast.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.action?.onClick();
+                  dismissToast();
+                }}
+                className="ml-1 h-7 px-3 rounded-full bg-primary-50 hover:bg-[#E4DCFF] text-primary-700 text-[12.5px] font-bold transition-colors shrink-0"
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
+
             <button
               type="button"
               onClick={dismissToast}
-              className="ml-1 text-slate-400 hover:text-white shrink-0"
+              aria-label={t("closeBtn")}
+              className="p-1 rounded-full text-ms-faint hover:text-ms-ink hover:bg-ms-sunken transition-colors shrink-0"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
-      )}
-    </div>
+      ) : null}
+    </>
   );
 };
 

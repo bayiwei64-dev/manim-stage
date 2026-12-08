@@ -11,7 +11,21 @@ export * from "./registry";
 
 // UX Helper Utilities
 export { autoIsolateLatexTokens } from "./helpers/latexTokens";
-export { computeTimelineSchedule } from "./helpers/timelineSchedule";
+export {
+  checkMoveActionToPrevious,
+  computeTimelineSchedule,
+  estimateRenderSeconds,
+  getEmittedStepIds,
+  parseRenderingStepIndex,
+} from "./helpers/timelineSchedule";
+export type {
+  EstimateRenderOptions,
+  MoveActionPreviousCheck,
+  ParseRenderingStepOptions,
+  RenderingStepProgress,
+} from "./helpers/timelineSchedule";
+export { getVisibleObjectIdsAfterStep } from "./helpers/visibility";
+export type { VisibilityAfterStepOptions } from "./helpers/visibility";
 export { getFrameBounds } from "./helpers/frameBounds";
 
 // Codegen, Expression Sanitizer, Validator, Lifecycle & SourceMap

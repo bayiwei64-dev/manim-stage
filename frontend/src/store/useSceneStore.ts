@@ -22,11 +22,13 @@ import {
   getLocalizedTemplate,
 } from "../templates";
 import {
+  getFriendlyAnimName,
   getLocalizedAnimationMeta,
   resolveInitialLanguage,
   type Language,
 } from "../i18n/messages";
 import { migrateLegacyStorage } from "./storageMigration";
+import { getInitialRestoredProject } from "./useProjectsStore";
 
 migrateLegacyStorage();
 
@@ -48,6 +50,10 @@ function isObjectNonVisual(type: ObjectType): boolean {
 }
 
 function getInitialDocument(): SceneDocument {
+  const restored = getInitialRestoredProject();
+  if (restored) {
+    return cloneDocument(restored.document);
+  }
   const initLang = resolveInitialLanguage();
   const tpl = getLocalizedTemplate(DEFAULT_TEMPLATE_ID, initLang);
   if (tpl) {
@@ -93,6 +99,29 @@ export interface ClearStageResult {
   added: boolean;
   count: number;
   stepId: string | null;
+}
+
+export type MoveActionTarget =
+  | { kind: "previous" }
+  | { kind: "newAfter" }
+  | { kind: "next" }
+  | { kind: "step"; stepId: string }
+  | "previous"
+  | "next"
+  | "new"
+  | string;
+
+export interface MoveActionResult {
+  moved: boolean;
+  reason?:
+    | "not_found"
+    | "no_target_play_step"
+    | "target_is_wait"
+    | "same_step"
+    | "duplicate_object"
+    | "already_solo";
+  targetStepId: string | null;
+  actionId: string;
 }
 
 export interface SceneStoreState {
@@ -157,6 +186,12 @@ export interface SceneStoreState {
     value: unknown
   ) => void;
   deleteAction: (stepId: string, actionId: string) => void;
+  moveActionToStep: (
+    fromStepId: string,
+    actionId: string,
+    target: MoveActionTarget,
+    lang?: Language
+  ) => MoveActionResult;
 
   deriveNextFormulaStep: (
     sourceObjId: string,
@@ -600,6 +635,178 @@ export const useSceneStore = create<SceneStoreState>()(
           if (!step || step.kind !== "play") return;
           step.actions = step.actions.filter((a) => a.id !== actionId);
         });
+      },
+
+      moveActionToStep: (fromStepId, actionId, target, lang = "zh") => {
+        const doc = get().document;
+        const fromIdx = doc.timeline.findIndex((s) => s.id === fromStepId);
+        if (fromIdx === -1) {
+          return { moved: false, reason: "not_found", targetStepId: null, actionId };
+        }
+        const fromStep = doc.timeline[fromIdx];
+        if (fromStep.kind !== "play") {
+          return { moved: false, reason: "not_found", targetStepId: null, actionId };
+        }
+        const actIdx = fromStep.actions.findIndex((a) => a.id === actionId);
+        if (actIdx === -1) {
+          return { moved: false, reason: "not_found", targetStepId: null, actionId };
+        }
+        const sourceAction = fromStep.actions[actIdx];
+
+        const isPrevious =
+          target === "previous" ||
+          (typeof target === "object" && target.kind === "previous");
+        const isNext =
+          target === "next" ||
+          (typeof target === "object" && target.kind === "next");
+        const isNewAfter =
+          target === "new" ||
+          (typeof target === "object" && target.kind === "newAfter");
+        const explicitStepId =
+          typeof target === "object" && target.kind === "step"
+            ? target.stepId
+            : typeof target === "string" &&
+                target !== "previous" &&
+                target !== "next" &&
+                target !== "new"
+              ? target
+              : null;
+
+        if (isNewAfter) {
+          if (fromStep.actions.length <= 1) {
+            return {
+              moved: false,
+              reason: "already_solo",
+              targetStepId: fromStepId,
+              actionId,
+            };
+          }
+          const newStepId = makeUid("step");
+          const obj = doc.objects.find((o) => o.id === sourceAction.objectId);
+          const animLabel = getFriendlyAnimName(sourceAction.type, lang);
+          const stepLabel = obj ? `${animLabel} · ${obj.name}` : animLabel;
+
+          set((state) => {
+            const srcStep = state.document.timeline[fromIdx];
+            if (!srcStep || srcStep.kind !== "play") return;
+            const idxInSrc = srcStep.actions.findIndex((a) => a.id === actionId);
+            if (idxInSrc === -1) return;
+            const [movedAction] = srcStep.actions.splice(idxInSrc, 1);
+            state.document.timeline.splice(fromIdx + 1, 0, {
+              id: newStepId,
+              kind: "play",
+              label: stepLabel,
+              actions: [movedAction],
+            });
+          });
+
+          return { moved: true, targetStepId: newStepId, actionId };
+        }
+
+        let resolvedTargetStepId: string | null = null;
+
+        if (isPrevious) {
+          for (let i = fromIdx - 1; i >= 0; i -= 1) {
+            const candidate = doc.timeline[i];
+            if (candidate.kind === "play") {
+              resolvedTargetStepId = candidate.id;
+              break;
+            }
+          }
+          if (!resolvedTargetStepId) {
+            return {
+              moved: false,
+              reason: "no_target_play_step",
+              targetStepId: null,
+              actionId,
+            };
+          }
+        } else if (isNext) {
+          for (let i = fromIdx + 1; i < doc.timeline.length; i += 1) {
+            const candidate = doc.timeline[i];
+            if (candidate.kind === "play") {
+              resolvedTargetStepId = candidate.id;
+              break;
+            }
+          }
+          if (!resolvedTargetStepId) {
+            return {
+              moved: false,
+              reason: "no_target_play_step",
+              targetStepId: null,
+              actionId,
+            };
+          }
+        } else if (explicitStepId) {
+          if (explicitStepId === fromStepId) {
+            return {
+              moved: false,
+              reason: "same_step",
+              targetStepId: fromStepId,
+              actionId,
+            };
+          }
+          const candidate = doc.timeline.find((s) => s.id === explicitStepId);
+          if (!candidate) {
+            return {
+              moved: false,
+              reason: "not_found",
+              targetStepId: null,
+              actionId,
+            };
+          }
+          if (candidate.kind === "wait") {
+            return {
+              moved: false,
+              reason: "target_is_wait",
+              targetStepId: null,
+              actionId,
+            };
+          }
+          resolvedTargetStepId = candidate.id;
+        } else {
+          return { moved: false, reason: "not_found", targetStepId: null, actionId };
+        }
+
+        const dstCandidate = doc.timeline.find((s) => s.id === resolvedTargetStepId);
+        if (!dstCandidate || dstCandidate.kind !== "play") {
+          return {
+            moved: false,
+            reason: "no_target_play_step",
+            targetStepId: null,
+            actionId,
+          };
+        }
+
+        if (dstCandidate.actions.some((a) => a.objectId === sourceAction.objectId)) {
+          return {
+            moved: false,
+            reason: "duplicate_object",
+            targetStepId: dstCandidate.id,
+            actionId,
+          };
+        }
+
+        set((state) => {
+          const srcStep = state.document.timeline.find((s) => s.id === fromStepId);
+          const dstStep = state.document.timeline.find(
+            (s) => s.id === resolvedTargetStepId
+          );
+          if (!srcStep || srcStep.kind !== "play" || !dstStep || dstStep.kind !== "play") {
+            return;
+          }
+          const idxInSrc = srcStep.actions.findIndex((a) => a.id === actionId);
+          if (idxInSrc === -1) return;
+          const [movedAction] = srcStep.actions.splice(idxInSrc, 1);
+          dstStep.actions.push(movedAction);
+          if (srcStep.actions.length === 0) {
+            state.document.timeline = state.document.timeline.filter(
+              (s) => s.id !== fromStepId
+            );
+          }
+        });
+
+        return { moved: true, targetStepId: resolvedTargetStepId, actionId };
       },
 
       deriveNextFormulaStep: (sourceObjId, newLatex, lang = "zh") => {

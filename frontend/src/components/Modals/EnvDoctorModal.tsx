@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -24,6 +24,7 @@ import {
   type ToolCheckResult,
   type ToolStatus,
 } from "../../services/api";
+import { Button, IconButton } from "../common";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -32,22 +33,26 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+/**
+ * Environment Doctor & Cache Management Modal (warm light Concept A restyle,
+ * §5.3 `envModalFocus` scroll-to-cache + §5.21).
+ */
 export const EnvDoctorModal: React.FC = () => {
   const { lang, t } = useI18n();
-  const {
-    envModalOpen,
-    setEnvModalOpen,
-    envReport,
-    envLoading,
-    envOfflineError,
-    isPlayground,
-    checkEnv,
-    showToast,
-  } = useWorkbenchStore();
+  const envModalOpen = useWorkbenchStore((s) => s.envModalOpen);
+  const envModalFocus = useWorkbenchStore((s) => s.envModalFocus);
+  const setEnvModalOpen = useWorkbenchStore((s) => s.setEnvModalOpen);
+  const envReport = useWorkbenchStore((s) => s.envReport);
+  const envLoading = useWorkbenchStore((s) => s.envLoading);
+  const envOfflineError = useWorkbenchStore((s) => s.envOfflineError);
+  const isPlayground = useWorkbenchStore((s) => s.isPlayground);
+  const checkEnv = useWorkbenchStore((s) => s.checkEnv);
+  const showToast = useWorkbenchStore((s) => s.showToast);
 
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [cacheStats, setCacheStats] = useState<CacheStatsResponse | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  const cacheRowRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!envModalOpen || isPlayground) return;
@@ -64,6 +69,18 @@ export const EnvDoctorModal: React.FC = () => {
     };
   }, [envModalOpen, isPlayground, lang]);
 
+  // §5.3 deep-link scroll to cache row when opened from AppMenu -> 缓存管理
+  useEffect(() => {
+    if (!envModalOpen || envModalFocus !== "cache") return;
+    const timer = setTimeout(() => {
+      cacheRowRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [envModalOpen, envModalFocus, cacheStats]);
+
   if (!envModalOpen) return null;
 
   const statusBadge: Record<
@@ -72,22 +89,22 @@ export const EnvDoctorModal: React.FC = () => {
   > = {
     ok: {
       label: t("envStatusOk"),
-      className: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
+      className: "bg-mint-50 text-mint-700 border-mint/40",
       icon: <CheckCircle2 className="w-3.5 h-3.5" />,
     },
     warning: {
       label: t("envStatusWarning"),
-      className: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+      className: "bg-sun-50 text-sun-800 border-sun/50",
       icon: <AlertTriangle className="w-3.5 h-3.5" />,
     },
     missing: {
       label: t("envStatusMissing"),
-      className: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+      className: "bg-rose2-50 text-rose2-700 border-rose2/40",
       icon: <XCircle className="w-3.5 h-3.5" />,
     },
     na: {
       label: t("envStatusNa"),
-      className: "bg-slate-500/15 text-slate-300 border-slate-500/30",
+      className: "bg-[#F7F1EA] text-ms-muted border-ms-line-strong",
       icon: <Info className="w-3.5 h-3.5" />,
     },
   };
@@ -137,112 +154,121 @@ export const EnvDoctorModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-[rgba(43,37,64,0.22)] backdrop-blur-[2px] p-4"
       onClick={() => setEnvModalOpen(false)}
     >
       <div
-        className="w-full max-w-2xl rounded-2xl bg-[#131C31] border border-slate-400/20 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="env-doctor-title"
+        className="w-full max-w-2xl rounded-ms-xl bg-ms-surface border border-ms-line shadow-ms-3 overflow-hidden flex flex-col max-h-[88vh] animate-ms-pop"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-400/15 bg-[#0F172A]/80">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-ms-line">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-400/25 flex items-center justify-center text-sky-400">
+            <div className="w-9 h-9 rounded-ms-sm bg-primary-50 text-primary-600 grid place-items-center">
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2
+                id="env-doctor-title"
+                className="text-[16px] font-extrabold text-ms-ink"
+              >
                 {t("envTitle")}
               </h2>
-              <p className="text-xs text-slate-400">{t("envSubtitle")}</p>
+              <p className="text-[12.5px] text-ms-muted">{t("envSubtitle")}</p>
             </div>
           </div>
-          <button
-            type="button"
+          <IconButton
+            aria-label={t("closeBtn")}
+            size="sm"
             onClick={() => setEnvModalOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-700/50 transition-colors"
-            title={t("closeBtn")}
           >
-            <X className="w-5 h-5" />
-          </button>
+            <X className="w-4 h-4" />
+          </IconButton>
         </div>
 
         {/* Body */}
         <div className="p-6 overflow-y-auto space-y-4">
           {envOfflineError || (isPlayground && !envReport) ? (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 flex items-start gap-3">
-              <ServerCrash className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-              <div className="space-y-1.5 text-sm">
-                <div className="font-semibold text-rose-200">
+            <div className="rounded-ms-md border border-sun/60 bg-sun-50 p-4 flex items-start gap-3">
+              <ServerCrash className="w-5 h-5 text-sun-800 shrink-0 mt-0.5" />
+              <div className="space-y-1 text-[13.5px]">
+                <div className="font-bold text-sun-800">
                   {t("envOfflineTitle")}
                 </div>
-                <p className="text-xs text-rose-200/80 leading-relaxed">
+                <p className="text-[12.5px] text-sun-800/90 leading-relaxed">
                   {t("envOfflineDesc")}
                 </p>
               </div>
             </div>
           ) : envReport ? (
             <div
-              className={`rounded-xl border p-4 flex items-start gap-3 ${
+              className={`rounded-ms-md border p-4 flex items-start gap-3 ${
                 envReport.readyForBasic && envReport.readyForLatex
-                  ? "border-emerald-500/30 bg-emerald-500/10"
-                  : envReport.readyForBasic
-                  ? "border-amber-500/30 bg-amber-500/10"
-                  : "border-rose-500/30 bg-rose-500/10"
+                  ? "border-mint/45 bg-mint-50"
+                  : "border-sun/60 bg-sun-50"
               }`}
             >
               {envReport.readyForBasic && envReport.readyForLatex ? (
-                <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-              ) : envReport.readyForBasic ? (
-                <AlertTriangle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-5 h-5 text-mint-700 shrink-0 mt-0.5" />
               ) : (
-                <XCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-5 h-5 text-sun-800 shrink-0 mt-0.5" />
               )}
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-slate-100">
+                <div
+                  className={`text-[14px] font-bold ${
+                    envReport.readyForBasic && envReport.readyForLatex
+                      ? "text-mint-700"
+                      : "text-sun-800"
+                  }`}
+                >
                   {envReport.readyForBasic && envReport.readyForLatex
                     ? t("envFullReadyTitle")
                     : envReport.readyForBasic
                     ? t("envBasicReadyTitle")
                     : t("envMissingTitle")}
                 </div>
-                <p className="text-xs text-slate-300 leading-relaxed">
+                <p className="text-[12.5px] text-ms-ink/80 leading-relaxed">
                   {t("envNoLatexNote")}
                 </p>
               </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-slate-700/60 bg-slate-800/40 p-6 text-center text-sm text-slate-400">
+            <div className="rounded-ms-md border border-ms-line bg-ms-sunken p-6 text-center text-[13.5px] text-ms-muted">
               {t("envScanning")}
             </div>
           )}
 
           {/* ASCII Workdir Verification */}
           {envReport && (
-            <div className="rounded-xl border border-slate-400/15 bg-[#0F172A]/70 px-4 py-3 flex items-center justify-between gap-3">
+            <div className="rounded-ms-md border border-ms-line bg-ms-surface-2 px-4 py-3 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <FolderCheck
                   className={`w-4 h-4 shrink-0 ${
-                    envReport.workDirAsciiOk ? "text-emerald-400" : "text-amber-400"
+                    envReport.workDirAsciiOk ? "text-mint-700" : "text-sun-800"
                   }`}
                 />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-200">
+                  <div className="text-[13px] font-bold text-ms-ink">
                     {t("envWorkdirTitle")}
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400 truncate">
+                  <div className="text-[11.5px] font-mono text-ms-muted truncate">
                     {envReport.workDir}
                   </div>
                 </div>
               </div>
               <span
-                className={`shrink-0 text-[11px] px-2 py-0.5 rounded-full border ${
+                className={`shrink-0 text-[11.5px] font-bold px-2.5 py-0.5 rounded-full border ${
                   envReport.workDirAsciiOk
-                    ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
-                    : "bg-amber-500/15 text-amber-300 border-amber-500/30"
+                    ? "bg-mint-50 text-mint-700 border-mint/40"
+                    : "bg-sun-50 text-sun-800 border-sun/50"
                 }`}
               >
-                {envReport.workDirAsciiOk ? t("envWorkdirOk") : t("envWorkdirWarn")}
+                {envReport.workDirAsciiOk
+                  ? t("envWorkdirOk")
+                  : t("envWorkdirWarn")}
               </span>
             </div>
           )}
@@ -255,62 +281,60 @@ export const EnvDoctorModal: React.FC = () => {
                 return (
                   <div
                     key={key}
-                    className="rounded-xl border border-slate-400/15 bg-[#182235]/80 p-3.5 space-y-2"
+                    className="rounded-ms-md border-[1.5px] border-ms-line bg-ms-surface-2 p-3.5 space-y-2"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-sm font-semibold text-slate-100">
+                        <span className="text-[14px] font-bold text-ms-ink">
                           {tool.name}
                         </span>
                         {tool.version && (
-                          <span className="text-[11px] font-mono text-sky-300/90 bg-sky-500/10 border border-sky-400/20 px-2 py-0.5 rounded-md truncate max-w-[240px]">
+                          <span className="text-[11.5px] font-mono text-primary-700 bg-primary-50 border border-primary-ring/60 px-2 py-0.5 rounded-ms-xs truncate max-w-[240px]">
                             {tool.version}
                           </span>
                         )}
                       </div>
                       <span
-                        className={`inline-flex items-center gap-1 text-[11px] font-medium px-2.5 py-0.5 rounded-full border shrink-0 ${badge.className}`}
+                        className={`inline-flex items-center gap-1 text-[11.5px] font-bold px-2.5 py-0.5 rounded-full border shrink-0 ${badge.className}`}
                       >
                         {badge.icon}
                         {badge.label}
                       </span>
                     </div>
 
-                    <p className="text-xs text-slate-300 leading-relaxed">
+                    <p className="text-[13px] text-ms-muted leading-relaxed">
                       {tool.detail}
                     </p>
 
                     {tool.path && (
-                      <div className="text-[11px] font-mono text-slate-500 truncate">
+                      <div className="text-[11.5px] font-mono text-ms-faint truncate">
                         {t("envToolPath")} {tool.path}
                       </div>
                     )}
 
                     {tool.fixCommand && (
-                      <div className="flex items-center justify-between gap-2 rounded-lg bg-[#0B1120] border border-slate-400/15 px-3 py-2">
+                      <div className="flex items-center justify-between gap-2 rounded-ms-sm bg-ms-sunken border border-ms-line px-3 py-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <Terminal className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                          <code className="text-xs font-mono text-sky-200 truncate">
+                          <Terminal className="w-3.5 h-3.5 text-primary-600 shrink-0" />
+                          <code className="text-[12.5px] font-mono text-ms-ink truncate">
                             {tool.fixCommand}
                           </code>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(key, tool.fixCommand!)}
-                          className="shrink-0 inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/50 transition-colors"
-                        >
-                          {copiedKey === key ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-400" />
-                              {t("envCopiedCmd")}
-                            </>
-                          ) : (
-                            <>
+                        <Button
+                          variant="line"
+                          size="sm"
+                          onClick={() => void handleCopy(key, tool.fixCommand!)}
+                          icon={
+                            copiedKey === key ? (
+                              <Check className="w-3.5 h-3.5 text-mint-700" />
+                            ) : (
                               <Copy className="w-3.5 h-3.5" />
-                              {t("envCopyCmd")}
-                            </>
-                          )}
-                        </button>
+                            )
+                          }
+                          className="h-7 px-2.5 text-[12px]"
+                        >
+                          {copiedKey === key ? t("envCopiedCmd") : t("envCopyCmd")}
+                        </Button>
                       </div>
                     )}
                   </div>
@@ -321,14 +345,21 @@ export const EnvDoctorModal: React.FC = () => {
 
           {/* Local Render Cache Row */}
           {cacheStats && (
-            <div className="rounded-xl border border-slate-400/15 bg-[#0F172A]/75 px-4 py-3 flex items-center justify-between gap-3">
+            <div
+              ref={cacheRowRef}
+              className={`rounded-ms-md border-[1.5px] px-4 py-3 flex items-center justify-between gap-3 transition-all ${
+                envModalFocus === "cache"
+                  ? "border-primary bg-primary-25 shadow-[0_0_0_3px_#EFEBFF]"
+                  : "border-ms-line bg-ms-surface-2"
+              }`}
+            >
               <div className="flex items-center gap-2.5 min-w-0">
-                <HardDrive className="w-4 h-4 text-sky-400 shrink-0" />
+                <HardDrive className="w-4 h-4 text-primary-600 shrink-0" />
                 <div className="min-w-0">
-                  <div className="text-xs font-medium text-slate-200">
+                  <div className="text-[13.5px] font-bold text-ms-ink">
                     {t("envCacheTitle")}
                   </div>
-                  <div className="text-[11px] text-slate-400">
+                  <div className="text-[12px] text-ms-muted">
                     {t("envCacheSummary", {
                       count: cacheStats.count,
                       size: formatBytes(cacheStats.totalBytes),
@@ -336,41 +367,46 @@ export const EnvDoctorModal: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="danger"
+                size="sm"
                 disabled={clearingCache || cacheStats.count === 0}
+                loading={clearingCache}
+                icon={<Trash2 className="w-3.5 h-3.5" />}
                 onClick={() => void handleClearCache()}
-                className="shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 disabled:opacity-40 disabled:pointer-events-none transition-colors"
               >
-                <Trash2 className="w-3.5 h-3.5" />
                 {clearingCache ? t("envClearingCache") : t("envClearCache")}
-              </button>
+              </Button>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3.5 border-t border-slate-400/15 bg-[#0F172A]/80 flex items-center justify-between">
-          <div className="text-xs text-slate-400">
+        <div className="px-6 py-3.5 border-t border-ms-line bg-ms-surface-2 flex items-center justify-between">
+          <div className="text-[12.5px] text-ms-muted">
             {t("envPlatform")} {envReport?.platform ?? "—"}
           </div>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
+          <div className="flex items-center gap-2">
+            <Button
+              variant="soft"
+              size="sm"
               disabled={envLoading}
+              icon={
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${envLoading ? "ms-spin" : ""}`}
+                />
+              }
               onClick={() => void checkEnv({ forceRecheck: true })}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 disabled:opacity-50 transition-colors"
             >
-              <RefreshCw className={`w-3.5 h-3.5 ${envLoading ? "animate-spin" : ""}`} />
               {envLoading ? t("envRechecking") : t("envRecheck")}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setEnvModalOpen(false)}
-              className="px-4 py-1.5 rounded-lg text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-100 transition-colors"
             >
               {t("doneBtn")}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

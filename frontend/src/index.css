@@ -3,18 +3,99 @@
 @tailwind utilities;
 
 @layer base {
+  :root {
+    --ms-bg: #FFF8F0;
+    --ms-surface: #FFFFFF;
+    --ms-surface-2: #FFFCF8;
+    --ms-sunken: #FBF8F4;
+    --ms-line: #F1E6D8;
+    --ms-line-strong: #E3D6C6;
+    --ms-ink: #2B2540;
+    --ms-muted: #6B6480;
+    --ms-faint: #7A7290;
+    --ms-decor: #B3ABC4;
+    --ms-primary: #7C6CF2;
+    --ms-primary-600: #5B48D9;
+    --ms-primary-700: #3E2FB8;
+    --ms-primary-50: #EFEBFF;
+    --ms-primary-25: #F6F3FF;
+    --ms-primary-ring: #CFC6FF;
+    --ms-cta-from: #6B5AE8;
+    --ms-cta-to: #5640D6;
+    --ms-cta-split: #5038CC;
+    --ms-peach: #FFB38A;
+    --ms-peach-50: #FFEEE3;
+    --ms-peach-700: #B4552A;
+    --ms-mint: #3FB58F;
+    --ms-mint-50: #E3F6EF;
+    --ms-mint-700: #1A7356;
+    --ms-sky: #7FB2FF;
+    --ms-sky-50: #E6F0FF;
+    --ms-sky-700: #2F6FD0;
+    --ms-sun: #F4C04E;
+    --ms-sun-50: #FFF4D6;
+    --ms-sun-800: #6B4E07;
+    --ms-rose: #E06666;
+    --ms-rose-50: #FFF1F1;
+    --ms-rose-700: #B23B3B;
+    --ms-stage: #0F172A;
+    --ms-sh-1: 0 1px 2px rgba(60, 40, 90, 0.06), 0 4px 14px rgba(60, 40, 90, 0.06);
+    --ms-sh-2: 0 2px 6px rgba(60, 40, 90, 0.06), 0 18px 40px rgba(60, 40, 90, 0.12);
+    --ms-sh-3: 0 4px 10px rgba(60, 40, 90, 0.08), 0 28px 60px rgba(60, 40, 90, 0.18);
+    --ms-sh-cta: 0 8px 20px rgba(91, 72, 217, 0.35), 0 2px 4px rgba(91, 72, 217, 0.2);
+    --ms-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --ms-ease-pop: cubic-bezier(0.3, 1.3, 0.5, 1);
+    --ms-dur-fast: 120ms;
+    --ms-dur: 200ms;
+    --ms-dur-slow: 280ms;
+    --font-sans: "Inter", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei",
+      "Noto Sans CJK SC", "Noto Sans SC", "Source Han Sans SC",
+      "WenQuanYi Micro Hei", system-ui, -apple-system, "Segoe UI", Roboto,
+      sans-serif;
+    --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas,
+      "Noto Sans Mono CJK SC", monospace;
+    --font-math: "Cambria Math", "Latin Modern Math", "STIX Two Math",
+      "Times New Roman", serif;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root {
+      --ms-dur-fast: 0ms;
+      --ms-dur: 0ms;
+      --ms-dur-slow: 0ms;
+    }
+
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0ms !important;
+      transition-duration: 0ms !important;
+    }
+
+    .animate-spin,
+    .ms-spin {
+      animation-duration: 1.2s !important;
+    }
+  }
+
   html,
   body,
   #root {
     height: 100%;
     overflow: hidden;
-    background-color: #0b1120;
-    color: #e2e8f0;
+    background: var(--ms-bg);
+    color: var(--ms-ink);
+    font-family: var(--font-sans);
+  }
+
+  :where(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ms-primary);
+    outline-offset: 2px;
   }
 
   * {
     scrollbar-width: thin;
-    scrollbar-color: rgba(148, 163, 184, 0.24) transparent;
+    scrollbar-color: rgba(107, 100, 128, 0.24) transparent;
   }
 
   *::-webkit-scrollbar {
@@ -27,84 +108,115 @@
   }
 
   *::-webkit-scrollbar-thumb {
-    background-color: rgba(148, 163, 184, 0.24);
+    background-color: rgba(107, 100, 128, 0.24);
     border-radius: 9999px;
   }
 
   *::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(148, 163, 184, 0.4);
+    background-color: rgba(107, 100, 128, 0.42);
   }
 }
 
-/* KaTeX preview refinements on dark canvas */
+@keyframes ms-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ms-spin {
+  animation: ms-spin 1.2s linear infinite;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* KaTeX preview refinements */
 .katex-preview-box .katex {
   font-size: 1.15em;
   color: #f8fafc;
 }
 
-.katex-preview-box .katex-display {
+.katex-preview-box-light .katex {
+  font-size: 1.15em;
+  color: var(--ms-ink);
+}
+
+.katex-preview-box .katex-display,
+.katex-preview-box-light .katex-display {
   margin: 0.25rem 0;
 }
 
-/* CodeMirror 6 Studio overrides */
-.cm-studio-wrapper .cm-editor {
+/* CodeMirror 6 Concept A warm light overrides (§5.17) */
+.cm-ms-light .cm-editor {
   height: 100%;
-  background-color: #0b1120;
-  font-family: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
-  font-size: 13px;
-  line-height: 1.6;
+  background-color: var(--ms-sunken);
+  color: var(--ms-ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 21px;
 }
 
-.cm-studio-wrapper .cm-scroller {
+.cm-ms-light .cm-scroller {
   overflow: auto;
 }
 
-.cm-studio-wrapper .cm-gutters {
-  background-color: #0e1628;
-  border-right: 1px solid rgba(148, 163, 184, 0.14);
-  color: #64748b;
+.cm-ms-light .cm-gutters {
+  background-color: var(--ms-sunken);
+  border-right: 1px solid var(--ms-line);
+  color: #b9afc6;
 }
 
-.cm-studio-wrapper .cm-activeLineGutter {
-  background-color: rgba(56, 189, 248, 0.1);
-  color: #7dd3fc;
+.cm-ms-light .cm-activeLineGutter {
+  background-color: var(--ms-primary-25);
+  color: var(--ms-primary-600);
 }
 
-.cm-studio-wrapper .cm-sourcemap-highlight {
-  background-color: rgba(56, 189, 248, 0.14) !important;
-  box-shadow: inset 3px 0 0 0 #38bdf8;
+.cm-ms-light .cm-sourcemap-highlight {
+  background-color: #eeeaff !important;
+  box-shadow: inset 3px 0 0 0 var(--ms-primary);
 }
 
-.cm-studio-wrapper .cm-error-line-highlight {
-  background-color: rgba(244, 63, 94, 0.18) !important;
-  box-shadow: inset 3px 0 0 0 #f43f5e;
+.cm-ms-light .cm-error-line-highlight {
+  background-color: #fff1e0 !important;
+  box-shadow: inset 3px 0 0 0 var(--ms-sun);
 }
 
-/* Custom range slider styling */
-input[type="range"].studio-slider {
+/* Concept A lavender range slider */
+input[type="range"].ms-slider {
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
+  height: 8px;
   border-radius: 9999px;
-  background: rgba(148, 163, 184, 0.24);
-  outline: none;
-}
-
-input[type="range"].studio-slider::-webkit-slider-thumb {
-  -webkit-appearance: none;
-  appearance: none;
-  width: 13px;
-  height: 13px;
-  border-radius: 9999px;
-  background: #38bdf8;
-  border: 2px solid #0b1120;
+  background: #efe9f8;
   cursor: pointer;
-  transition: transform 0.12s ease, background-color 0.12s ease;
 }
 
-input[type="range"].studio-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.15);
-  background: #7dd3fc;
+input[type="range"].ms-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid var(--ms-primary);
+  box-shadow: 0 3px 8px rgba(91, 72, 217, 0.3);
+  cursor: pointer;
+  transition: transform var(--ms-dur-fast) var(--ms-ease);
+}
+
+input[type="range"].ms-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+}
+
+input[type="range"].ms-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 2.5px solid var(--ms-primary);
+  box-shadow: 0 3px 8px rgba(91, 72, 217, 0.3);
+  cursor: pointer;
 }
 
 /* Smooth pane resize grips */
@@ -120,7 +232,7 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
 
 .studio-resizer-x:hover,
 .studio-resizer-x.studio-resizer-active {
-  background: rgba(56, 189, 248, 0.55);
+  background: rgba(124, 108, 242, 0.45);
 }
 
 .studio-resizer-y {
@@ -135,10 +247,10 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
 
 .studio-resizer-y:hover,
 .studio-resizer-y.studio-resizer-active {
-  background: rgba(56, 189, 248, 0.55);
+  background: rgba(124, 108, 242, 0.45);
 }
 
-/* Transparent alpha preview checkerboard backdrop */
+/* Transparent alpha preview checkerboard backdrop (dark stage) */
 .bg-checkerboard {
   background-color: #161f33;
   background-image:
@@ -148,4 +260,11 @@ input[type="range"].studio-slider::-webkit-slider-thumb:hover {
     linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.18) 75%);
   background-size: 16px 16px;
   background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Transparent icon checkerboard (light menu swatches) */
+.bg-checkerboard-light {
+  background-color: #ffffff;
+  background-image: repeating-conic-gradient(#e9e2da 0 25%, #ffffff 0 50%);
+  background-size: 8px 8px;
 }

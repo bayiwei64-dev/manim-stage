@@ -7,6 +7,7 @@ import { useSceneStore } from "../../store/useSceneStore";
 import { useProjectsStore } from "../../store/useProjectsStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { SchematicOverlay } from "../Stage/SchematicOverlay";
+import { Button, Chip, IconButton } from "../common";
 
 type FilterKey = "all" | "math" | "graph" | "geometry" | "shorts";
 
@@ -50,20 +51,27 @@ function matchesFilter(tpl: TemplateDescriptor, filter: FilterKey): boolean {
   return true;
 }
 
+/**
+ * Classroom Template Gallery Modal (warm light Concept A restyle, §5.21).
+ */
 export const TemplateGalleryModal: React.FC = () => {
   const { lang, t } = useI18n();
-  const {
-    templateGalleryOpen,
-    setTemplateGalleryOpen,
-    activeTemplateId,
-    setActiveTemplateId,
-    selectObject,
-    selectSettings,
-    resetForDocumentSwitch,
-    setStageView,
-    envReport,
-    showToast,
-  } = useWorkbenchStore();
+  const templateGalleryOpen = useWorkbenchStore((s) => s.templateGalleryOpen);
+  const setTemplateGalleryOpen = useWorkbenchStore(
+    (s) => s.setTemplateGalleryOpen
+  );
+  const activeTemplateId = useWorkbenchStore((s) => s.activeTemplateId);
+  const setActiveTemplateId = useWorkbenchStore((s) => s.setActiveTemplateId);
+  const selectObject = useWorkbenchStore((s) => s.selectObject);
+  const selectSettings = useWorkbenchStore((s) => s.selectSettings);
+  const resetForDocumentSwitch = useWorkbenchStore(
+    (s) => s.resetForDocumentSwitch
+  );
+  const setStageView = useWorkbenchStore((s) => s.setStageView);
+  const setActiveStep = useWorkbenchStore((s) => s.setActiveStep);
+  const resetVisitedSteps = useWorkbenchStore((s) => s.resetVisitedSteps);
+  const envReport = useWorkbenchStore((s) => s.envReport);
+  const showToast = useWorkbenchStore((s) => s.showToast);
 
   const loadTemplate = useSceneStore((s) => s.loadTemplate);
   const setActiveProjectId = useProjectsStore((s) => s.setActiveProjectId);
@@ -85,6 +93,8 @@ export const TemplateGalleryModal: React.FC = () => {
     setActiveProjectId(null);
     resetForDocumentSwitch();
     setStageView("canvas");
+    setActiveStep(1, "user");
+    resetVisitedSteps();
     if (loaded.objects.length > 0) {
       selectObject(loaded.objects[0].id);
     } else {
@@ -98,77 +108,73 @@ export const TemplateGalleryModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-[rgba(43,37,64,0.22)] backdrop-blur-[2px] p-4"
       onClick={() => setTemplateGalleryOpen(false)}
     >
       <div
-        className="w-full max-w-5xl rounded-2xl bg-[#131C31] border border-slate-400/20 shadow-2xl overflow-hidden flex flex-col max-h-[88vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="template-gallery-title"
+        className="w-full max-w-5xl rounded-ms-xl bg-ms-surface border border-ms-line shadow-ms-3 overflow-hidden flex flex-col max-h-[88vh] animate-ms-pop"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-400/15 bg-[#0F172A]/85 flex items-center justify-between gap-4">
+        <div className="px-6 py-4 border-b border-ms-line flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-400/30 flex items-center justify-center text-amber-300">
+            <div className="w-9 h-9 rounded-ms-sm bg-peach-50 text-peach-700 grid place-items-center">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-100 flex items-center gap-2">
+              <h2
+                id="template-gallery-title"
+                className="text-[16px] font-extrabold text-ms-ink flex items-center gap-2"
+              >
                 {t("galleryTitle")}
-                <span className="text-[11px] font-mono font-normal px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/25">
+                <span className="text-[11.5px] font-bold px-2 py-0.5 rounded-full bg-primary-50 text-primary-700">
                   {t("galleryCountBadge", { count: templates.length })}
                 </span>
               </h2>
-              <p className="text-xs text-slate-400">{t("gallerySubtitle")}</p>
+              <p className="text-[12.5px] text-ms-muted">
+                {t("gallerySubtitle")}
+              </p>
             </div>
           </div>
 
-          <button
-            type="button"
+          <IconButton
+            aria-label={t("closeBtn")}
+            size="sm"
             onClick={() => setTemplateGalleryOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors"
-            title={t("closeBtn")}
           >
-            <X className="w-5 h-5" />
-          </button>
+            <X className="w-4 h-4" />
+          </IconButton>
         </div>
 
         {/* Category Filter Pills */}
-        <div className="px-6 py-3 border-b border-slate-400/10 bg-[#0F172A]/45 flex items-center gap-2 flex-wrap">
+        <div className="px-6 py-3 border-b border-ms-line bg-ms-surface-2 flex items-center gap-2 flex-wrap">
           {FILTER_TABS.map((tab) => {
             const count = templates.filter((tpl) =>
               matchesFilter(tpl, tab.key)
             ).length;
             const active = activeFilter === tab.key;
             return (
-              <button
+              <Chip
                 key={tab.key}
-                type="button"
+                selected={active}
                 onClick={() => setActiveFilter(tab.key)}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium border transition-all ${
-                  active
-                    ? "bg-sky-500/20 text-sky-200 border-sky-400/50 shadow-sm"
-                    : "bg-[#182235] text-slate-300 border-slate-400/15 hover:border-slate-400/35 hover:text-white"
-                }`}
               >
                 <span>{t(tab.labelKey)}</span>
-                <span
-                  className={`text-[10px] font-mono px-1.5 py-0.2 rounded-full ${
-                    active
-                      ? "bg-sky-400/25 text-sky-100"
-                      : "bg-slate-800 text-slate-400"
-                  }`}
-                >
+                <span className="text-[11px] font-mono opacity-80">
                   {count}
                 </span>
-              </button>
+              </Chip>
             );
           })}
         </div>
 
         {/* Visual Card Grid */}
-        <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex-1 overflow-y-auto p-6 bg-ms-bg/50">
           {filtered.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-400">
+            <div className="py-12 text-center text-[14px] text-ms-muted">
               {t("galleryEmpty")}
             </div>
           ) : (
@@ -181,16 +187,16 @@ export const TemplateGalleryModal: React.FC = () => {
                 return (
                   <div
                     key={tpl.id}
-                    className={`group rounded-2xl border overflow-hidden flex flex-col transition-all bg-[#0F172A] ${
+                    className={`group rounded-ms-lg border-[1.5px] overflow-hidden flex flex-col transition-all bg-ms-surface ${
                       isActive
-                        ? "border-sky-400/60 ring-1 ring-sky-400/30 shadow-lg shadow-sky-500/10"
-                        : "border-slate-400/15 hover:border-sky-400/40 hover:shadow-xl"
+                        ? "border-primary-ring shadow-[0_0_0_3px_#EFEBFF]"
+                        : "border-ms-line hover:border-primary-ring hover:shadow-ms-2"
                     }`}
                   >
-                    {/* Live Mini Schematic Preview */}
-                    <div className="h-40 bg-[#070B14] border-b border-slate-400/10 relative flex items-center justify-center p-2.5 overflow-hidden">
+                    {/* Live Mini Stage Thumbnail (dark stage kept intentionally per §10) */}
+                    <div className="h-40 bg-ms-stage border-b border-ms-line relative flex items-center justify-center p-2.5 overflow-hidden">
                       <div
-                        className={`relative rounded-lg overflow-hidden border border-slate-400/15 shadow-inner ${
+                        className={`relative rounded-lg overflow-hidden border border-white/10 ${
                           aspect === "9:16"
                             ? "aspect-[9/16] h-full"
                             : aspect === "1:1"
@@ -209,24 +215,16 @@ export const TemplateGalleryModal: React.FC = () => {
                       </div>
 
                       <div className="absolute top-2 right-2 flex items-center gap-1">
-                        <span
-                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md border backdrop-blur-sm ${
-                            aspect === "9:16"
-                              ? "bg-purple-500/25 text-purple-200 border-purple-400/40"
-                              : aspect === "1:1"
-                              ? "bg-indigo-500/25 text-indigo-200 border-indigo-400/40"
-                              : "bg-slate-900/80 text-slate-300 border-slate-600/60"
-                          }`}
-                        >
+                        <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-full bg-ms-surface/90 text-ms-ink shadow-sm">
                           {aspect}
                         </span>
                         <span
-                          className={`text-[10px] px-1.5 py-0.5 rounded-md border backdrop-blur-sm ${
+                          className={`text-[10.5px] font-bold px-2 py-0.5 rounded-full shadow-sm ${
                             tpl.requiresLatex
                               ? needsLatexWarn
-                                ? "bg-amber-500/25 text-amber-200 border-amber-400/45"
-                                : "bg-sky-500/20 text-sky-200 border-sky-400/35"
-                              : "bg-emerald-500/20 text-emerald-200 border-emerald-400/35"
+                                ? "bg-sun-50 text-sun-800"
+                                : "bg-primary-50 text-primary-700"
+                              : "bg-mint-50 text-mint-700"
                           }`}
                         >
                           {tpl.requiresLatex
@@ -236,7 +234,7 @@ export const TemplateGalleryModal: React.FC = () => {
                       </div>
 
                       {isActive && (
-                        <span className="absolute top-2 left-2 inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-sky-500 text-slate-950 shadow">
+                        <span className="absolute top-2 left-2 inline-flex items-center gap-1 text-[10.5px] font-bold px-2 py-0.5 rounded-full bg-primary text-white shadow">
                           <Sparkles className="w-2.5 h-2.5" />
                           {t("galleryCurrentBadge")}
                         </span>
@@ -244,19 +242,19 @@ export const TemplateGalleryModal: React.FC = () => {
                     </div>
 
                     {/* Card Details */}
-                    <div className="p-3.5 flex-1 flex flex-col justify-between gap-3">
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                       <div className="space-y-1.5">
-                        <div className="text-sm font-semibold text-slate-100 leading-snug">
+                        <div className="text-[14.5px] font-bold text-ms-ink leading-snug">
                           {tpl.title}
                         </div>
-                        <p className="text-xs text-slate-400 leading-relaxed line-clamp-2">
+                        <p className="text-[12.5px] text-ms-muted leading-relaxed line-clamp-2">
                           {tpl.description}
                         </p>
                         <div className="flex flex-wrap gap-1 pt-0.5">
                           {tpl.tags.slice(0, 4).map((tag) => (
                             <span
                               key={tag}
-                              className="text-[10px] text-slate-400 bg-slate-800/80 px-1.5 py-0.5 rounded"
+                              className="text-[11px] font-medium text-ms-faint bg-ms-sunken px-2 py-0.5 rounded-full"
                             >
                               #{tag}
                             </span>
@@ -264,30 +262,30 @@ export const TemplateGalleryModal: React.FC = () => {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-400/10">
-                        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                      <div className="flex items-center justify-between pt-2.5 border-t border-ms-line">
+                        <div className="flex items-center gap-3 text-[12px] text-ms-muted">
                           <span className="inline-flex items-center gap-1">
-                            <Layers className="w-3 h-3 text-amber-400" />
+                            <Layers className="w-3.5 h-3.5 text-peach-700" />
                             {t("galleryObjectsCount", {
                               count: tpl.document.objects.length,
                             })}
                           </span>
                           <span className="inline-flex items-center gap-1">
-                            <Film className="w-3 h-3 text-sky-400" />
+                            <Film className="w-3.5 h-3.5 text-primary-600" />
                             {t("galleryStepsCount", {
                               count: tpl.document.timeline.length,
                             })}
                           </span>
                         </div>
 
-                        <button
-                          type="button"
+                        <Button
+                          variant="soft"
+                          size="sm"
+                          icon={<Play className="w-3 h-3 fill-current" />}
                           onClick={() => handleLoad(tpl)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500/20 hover:bg-sky-400 text-sky-200 hover:text-slate-950 border border-sky-400/35 transition-colors"
                         >
-                          <Play className="w-3 h-3 fill-current" />
                           {t("galleryLoadBtn")}
-                        </button>
+                        </Button>
                       </div>
                     </div>
                   </div>

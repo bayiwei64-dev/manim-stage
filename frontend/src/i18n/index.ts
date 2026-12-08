@@ -7,8 +7,14 @@ import {
 } from "./messages";
 
 export {
+  ANIM_FRIENDLY_NAMES,
+  BLOCK_FRIENDLY_NAMES,
+  EASING_FRIENDLY_LABELS,
   LANG_STORAGE_KEY,
   MESSAGES,
+  getFriendlyAnimName,
+  getFriendlyBlockName,
+  getFriendlyEasingLabel,
   getLocalizedAnimationMeta,
   getLocalizedCategoryLabel,
   getLocalizedColorName,

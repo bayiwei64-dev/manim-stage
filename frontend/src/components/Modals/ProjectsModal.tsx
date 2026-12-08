@@ -17,52 +17,70 @@ import {
 import { parseSceneDocument, type AspectRatio } from "../../core";
 import { useI18n, type Language } from "../../i18n";
 import { useSceneStore } from "../../store/useSceneStore";
-import { useProjectsStore, type SavedProject } from "../../store/useProjectsStore";
+import {
+  useProjectsStore,
+  type SavedProject,
+} from "../../store/useProjectsStore";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
+import { Button, IconButton } from "../common";
 
 function formatTimestamp(
   ts: number,
   lang: Language,
-  t: (k: "timeJustNow" | "timeMinsAgo" | "timeHoursAgo", p?: Record<string, number>) => string
+  t: (
+    k: "timeJustNow" | "timeMinsAgo" | "timeHoursAgo",
+    p?: Record<string, number>
+  ) => string
 ): string {
   const diffSec = Math.floor((Date.now() - ts) / 1000);
   if (diffSec < 60) return t("timeJustNow");
   if (diffSec < 3600) return t("timeMinsAgo", { n: Math.floor(diffSec / 60) });
-  if (diffSec < 86400) return t("timeHoursAgo", { n: Math.floor(diffSec / 3600) });
+  if (diffSec < 86400)
+    return t("timeHoursAgo", { n: Math.floor(diffSec / 3600) });
   const d = new Date(ts);
   const pad = (n: number) => String(n).padStart(2, "0");
   return lang === "zh"
-    ? `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    ? `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(
+        d.getHours()
+      )}:${pad(d.getMinutes())}`
+    : `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
+        d.getHours()
+      )}:${pad(d.getMinutes())}`;
 }
 
+/**
+ * Local Projects Library Modal (warm light Concept A restyle, §5.21).
+ */
 export const ProjectsModal: React.FC = () => {
   const { lang, t } = useI18n();
   const document = useSceneStore((s) => s.document);
   const loadDocument = useSceneStore((s) => s.loadDocument);
 
-  const {
-    projects,
-    activeProjectId,
-    saveCurrentProject,
-    saveAsNewProject,
-    loadProject,
-    renameProject,
-    duplicateProject,
-    deleteProject,
-    createBlankProject,
-  } = useProjectsStore();
+  const projects = useProjectsStore((s) => s.projects);
+  const activeProjectId = useProjectsStore((s) => s.activeProjectId);
+  const saveCurrentProjectWithStatus = useProjectsStore(
+    (s) => s.saveCurrentProjectWithStatus
+  );
+  const saveAsNewProject = useProjectsStore((s) => s.saveAsNewProject);
+  const loadProject = useProjectsStore((s) => s.loadProject);
+  const renameProject = useProjectsStore((s) => s.renameProject);
+  const duplicateProject = useProjectsStore((s) => s.duplicateProject);
+  const deleteProject = useProjectsStore((s) => s.deleteProject);
+  const createBlankProject = useProjectsStore((s) => s.createBlankProject);
 
-  const {
-    projectsModalOpen,
-    setProjectsModalOpen,
-    setActiveTemplateId,
-    resetForDocumentSwitch,
-    selectObject,
-    selectSettings,
-    setStageView,
-    showToast,
-  } = useWorkbenchStore();
+  const projectsModalOpen = useWorkbenchStore((s) => s.projectsModalOpen);
+  const setProjectsModalOpen = useWorkbenchStore((s) => s.setProjectsModalOpen);
+  const setActiveTemplateId = useWorkbenchStore((s) => s.setActiveTemplateId);
+  const resetForDocumentSwitch = useWorkbenchStore(
+    (s) => s.resetForDocumentSwitch
+  );
+  const selectObject = useWorkbenchStore((s) => s.selectObject);
+  const selectSettings = useWorkbenchStore((s) => s.selectSettings);
+  const setStageView = useWorkbenchStore((s) => s.setStageView);
+  const setActiveStep = useWorkbenchStore((s) => s.setActiveStep);
+  const resetVisitedSteps = useWorkbenchStore((s) => s.resetVisitedSteps);
+  const setSaveStatus = useWorkbenchStore((s) => s.setSaveStatus);
+  const showToast = useWorkbenchStore((s) => s.showToast);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -72,13 +90,19 @@ export const ProjectsModal: React.FC = () => {
   if (!projectsModalOpen) return null;
 
   const handleSaveCurrent = () => {
-    const saved = saveCurrentProject(document);
-    showToast(t("toastSavedProject", { title: saved.title }), "success");
+    const { project, ok } = saveCurrentProjectWithStatus(document);
+    setSaveStatus(ok ? "saved" : "error");
+    if (ok) {
+      showToast(t("toastSavedProject", { title: project.title }), "success");
+    } else {
+      showToast(t("saveStatusError"), "error");
+    }
   };
 
   const handleSaveAsNew = () => {
     const suffix = lang === "zh" ? "（快照）" : " (Snapshot)";
     const saved = saveAsNewProject(document, `${document.meta.title}${suffix}`);
+    setSaveStatus("saved");
     showToast(t("toastSavedCopy", { title: saved.title }), "success");
   };
 
@@ -89,6 +113,9 @@ export const ProjectsModal: React.FC = () => {
     resetForDocumentSwitch();
     setActiveTemplateId("custom");
     setStageView("canvas");
+    setActiveStep(1, "user");
+    resetVisitedSteps();
+    setSaveStatus("saved");
     if (doc.objects.length > 0) {
       selectObject(doc.objects[0].id);
     } else {
@@ -105,6 +132,9 @@ export const ProjectsModal: React.FC = () => {
     setActiveTemplateId("custom");
     selectSettings();
     setStageView("canvas");
+    setActiveStep(1, "user");
+    resetVisitedSteps();
+    setSaveStatus("saved");
     setProjectsModalOpen(false);
     showToast(t("toastCreatedBlank", { aspect: blankAspect }), "success");
   };
@@ -133,6 +163,9 @@ export const ProjectsModal: React.FC = () => {
       resetForDocumentSwitch();
       setActiveTemplateId("custom");
       setStageView("canvas");
+      setActiveStep(1, "user");
+      resetVisitedSteps();
+      setSaveStatus("saved");
       if (parsed.data.objects.length > 0) {
         selectObject(parsed.data.objects[0].id);
       } else {
@@ -152,69 +185,76 @@ export const ProjectsModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-[rgba(43,37,64,0.22)] backdrop-blur-[2px] p-4"
       onClick={() => setProjectsModalOpen(false)}
     >
       <div
-        className="w-full max-w-3xl rounded-2xl bg-[#131C31] border border-slate-400/20 shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="projects-modal-title"
+        className="w-full max-w-3xl rounded-ms-xl bg-ms-surface border border-ms-line shadow-ms-3 overflow-hidden flex flex-col max-h-[86vh] animate-ms-pop"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-400/15 bg-[#0F172A]/85 flex items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-ms-line flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-indigo-500/15 border border-indigo-400/30 flex items-center justify-center text-indigo-300">
+            <div className="w-9 h-9 rounded-ms-sm bg-primary-50 text-primary-600 grid place-items-center">
               <FolderHeart className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-slate-100">
+              <h2
+                id="projects-modal-title"
+                className="text-[16px] font-extrabold text-ms-ink"
+              >
                 {t("projectsTitle")}
               </h2>
-              <p className="text-xs text-slate-400">{t("projectsSubtitle")}</p>
+              <p className="text-[12.5px] text-ms-muted">
+                {t("projectsSubtitle")}
+              </p>
             </div>
           </div>
 
-          <button
-            type="button"
+          <IconButton
+            aria-label={t("closeBtn")}
+            size="sm"
             onClick={() => setProjectsModalOpen(false)}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/50 transition-colors"
-            title={t("closeBtn")}
           >
-            <X className="w-5 h-5" />
-          </button>
+            <X className="w-4 h-4" />
+          </IconButton>
         </div>
 
         {/* Action Strip */}
-        <div className="px-6 py-3 border-b border-slate-400/10 bg-[#0F172A]/50 flex items-center justify-between gap-2 flex-wrap">
+        <div className="px-6 py-3 border-b border-ms-line bg-ms-surface-2 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              type="button"
+            <Button
+              variant="primary"
+              size="sm"
+              icon={<Save className="w-3.5 h-3.5" />}
               onClick={handleSaveCurrent}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition-colors"
             >
-              <Save className="w-3.5 h-3.5" />
               {t("projectsSaveCurrent")}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="line"
+              size="sm"
+              icon={<Copy className="w-3.5 h-3.5 text-primary-600" />}
               onClick={handleSaveAsNew}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors"
             >
-              <Copy className="w-3.5 h-3.5 text-sky-400" />
               {t("projectsSaveCopy")}
-            </button>
-            <button
-              type="button"
+            </Button>
+            <Button
+              variant="line"
+              size="sm"
+              icon={<Upload className="w-3.5 h-3.5 text-primary-600" />}
               onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors"
             >
-              <Upload className="w-3.5 h-3.5 text-indigo-400" />
               {t("projectsImportJson")}
-            </button>
+            </Button>
             <input
               ref={fileInputRef}
               type="file"
               accept=".json,.manim-stage.json,.manim-studio.json,.manimstudio.json,application/json"
-              onChange={handleImportJson}
+              onChange={(e) => void handleImportJson(e)}
               className="hidden"
             />
           </div>
@@ -223,32 +263,33 @@ export const ProjectsModal: React.FC = () => {
             <select
               value={blankAspect}
               onChange={(e) => setBlankAspect(e.target.value as AspectRatio)}
-              className="bg-[#0B1120] border border-slate-400/20 rounded-lg px-2 py-1.5 text-xs text-slate-200 outline-none"
+              aria-label={t("renderAspectLabel")}
+              className="h-[34px] bg-ms-surface border-[1.5px] border-ms-line rounded-[11px] px-2.5 text-[12.5px] font-semibold text-ms-ink outline-none focus:border-primary"
             >
               <option value="16:9">{t("aspect169")}</option>
               <option value="9:16">{t("aspect916")}</option>
               <option value="1:1">{t("aspect11")}</option>
             </select>
-            <button
-              type="button"
+            <Button
+              variant="soft"
+              size="sm"
+              icon={<FilePlus2 className="w-3.5 h-3.5" />}
               onClick={handleCreateBlank}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-400/30 transition-colors"
             >
-              <FilePlus2 className="w-3.5 h-3.5" />
               {t("projectsNewBlank")}
-            </button>
+            </Button>
           </div>
         </div>
 
         {/* Saved Projects List */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-2.5">
+        <div className="flex-1 overflow-y-auto p-6 space-y-2.5 bg-ms-bg/40">
           {projects.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-700 py-12 px-6 text-center space-y-2">
-              <FolderOpen className="w-9 h-9 text-slate-600 mx-auto" />
-              <div className="text-sm font-medium text-slate-300">
+            <div className="rounded-ms-lg border-[1.5px] border-dashed border-ms-line-strong bg-ms-surface py-12 px-6 text-center space-y-2">
+              <FolderOpen className="w-9 h-9 text-ms-decor mx-auto" />
+              <div className="text-[14.5px] font-bold text-ms-ink">
                 {t("projectsEmptyTitle")}
               </div>
-              <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">
+              <p className="text-[13px] text-ms-muted max-w-md mx-auto leading-relaxed">
                 {t("projectsEmptyDesc")}
               </p>
             </div>
@@ -260,10 +301,10 @@ export const ProjectsModal: React.FC = () => {
               return (
                 <div
                   key={proj.id}
-                  className={`rounded-xl border p-3.5 flex items-center justify-between gap-3 transition-colors ${
+                  className={`rounded-ms-md border-[1.5px] p-3.5 flex items-center justify-between gap-3 transition-all ${
                     isActive
-                      ? "bg-sky-500/10 border-sky-400/45"
-                      : "bg-[#182235]/80 border-slate-400/15 hover:border-slate-400/30"
+                      ? "bg-primary-25 border-primary-ring shadow-[0_0_0_3px_#F1EDFF]"
+                      : "bg-ms-surface border-ms-line hover:border-ms-line-strong"
                   }`}
                 >
                   <div className="min-w-0 flex-1 space-y-1">
@@ -278,82 +319,86 @@ export const ProjectsModal: React.FC = () => {
                             if (e.key === "Enter") handleCommitRename(proj.id);
                             if (e.key === "Escape") setEditingId(null);
                           }}
-                          className="flex-1 rounded-lg bg-[#0B1120] border border-sky-400 px-2.5 py-1 text-xs text-white outline-none"
+                          className="flex-1 h-8 rounded-ms-xs bg-ms-surface border-[1.5px] border-primary px-2.5 text-[13.5px] font-semibold text-ms-ink outline-none"
                         />
-                        <button
-                          type="button"
+                        <IconButton
+                          aria-label={t("doneBtn")}
+                          variant="soft"
+                          size="sm"
                           onClick={() => handleCommitRename(proj.id)}
-                          className="p-1.5 rounded-lg bg-sky-500 text-slate-950"
                         >
                           <Check className="w-3.5 h-3.5" />
-                        </button>
+                        </IconButton>
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-slate-100 truncate">
+                        <span className="text-[14px] font-bold text-ms-ink truncate">
                           {proj.title}
                         </span>
                         {isActive && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30 shrink-0">
+                          <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 shrink-0">
                             {t("projectsCurrentBadge")}
                           </span>
                         )}
-                        <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-slate-800 text-slate-300 border border-slate-700 shrink-0">
+                        <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-[#F7F1EA] text-ms-muted shrink-0">
                           {proj.aspectRatio}
                         </span>
                       </div>
                     )}
 
-                    <div className="flex items-center gap-3 text-[11px] text-slate-400">
+                    <div className="flex items-center gap-3 text-[12px] text-ms-muted">
                       <span className="inline-flex items-center gap-1">
                         <Clock className="w-3 h-3" />
                         {formatTimestamp(proj.updatedAt, lang, t)}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Layers className="w-3 h-3 text-amber-400" />
+                        <Layers className="w-3 h-3 text-peach-700" />
                         {t("galleryObjectsCount", { count: proj.objectCount })}
                       </span>
                       <span className="inline-flex items-center gap-1">
-                        <Film className="w-3 h-3 text-sky-400" />
+                        <Film className="w-3 h-3 text-primary-600" />
                         {t("galleryStepsCount", { count: proj.stepCount })}
                       </span>
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
+                  <div className="flex items-center gap-1 shrink-0">
+                    <Button
+                      variant="soft"
+                      size="sm"
                       onClick={() => handleOpenProject(proj)}
-                      className="px-3 py-1.5 rounded-lg text-xs font-medium bg-sky-500/15 hover:bg-sky-400 text-sky-200 hover:text-slate-950 border border-sky-400/35 transition-colors"
                     >
                       {t("projectsOpenBtn")}
-                    </button>
-                    <button
-                      type="button"
+                    </Button>
+                    <IconButton
+                      aria-label={lang === "zh" ? "重命名" : "Rename"}
+                      size="sm"
                       onClick={() => {
                         setEditingId(proj.id);
                         setEditingTitle(proj.title);
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors"
                     >
                       <Pencil className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
+                    </IconButton>
+                    <IconButton
+                      aria-label={t("projectsSaveCopy")}
+                      size="sm"
                       onClick={() => {
                         const copy = duplicateProject(proj.id, lang);
-                        if (copy)
+                        if (copy) {
                           showToast(
                             t("toastSavedCopy", { title: copy.title }),
                             "info"
                           );
+                        }
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-sky-300 hover:bg-slate-700/60 transition-colors"
                     >
                       <Copy className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
+                    </IconButton>
+                    <IconButton
+                      aria-label={t("shotMenuDelete")}
+                      variant="danger"
+                      size="sm"
                       onClick={() => {
                         deleteProject(proj.id);
                         showToast(
@@ -361,10 +406,9 @@ export const ProjectsModal: React.FC = () => {
                           "info"
                         );
                       }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-400 hover:bg-rose-500/15 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                    </IconButton>
                   </div>
                 </div>
               );
@@ -373,15 +417,15 @@ export const ProjectsModal: React.FC = () => {
         </div>
 
         {/* Footer */}
-        <div className="px-6 py-3 border-t border-slate-400/15 bg-[#0F172A]/80 flex items-center justify-between text-xs text-slate-400">
+        <div className="px-6 py-3.5 border-t border-ms-line bg-ms-surface-2 flex items-center justify-between text-[12.5px] text-ms-muted">
           <span>{t("projectsFooterCount", { count: projects.length })}</span>
-          <button
-            type="button"
+          <Button
+            variant="line"
+            size="sm"
             onClick={() => setProjectsModalOpen(false)}
-            className="px-3.5 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-100 font-medium transition-colors"
           >
             {t("closeBtn")}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

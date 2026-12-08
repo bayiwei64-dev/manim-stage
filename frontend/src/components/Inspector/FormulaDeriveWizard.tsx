@@ -7,8 +7,9 @@ import {
   type MathTexObject,
 } from "../../core";
 import { getLocalizedLatexSnippet, useI18n } from "../../i18n";
+import { Button, IconButton } from "../common";
 
-interface FormulaDeriveWizardProps {
+export interface FormulaDeriveWizardProps {
   sourceObject: MathTexObject;
   onConfirm: (newLatex: string) => void;
   onCancel: () => void;
@@ -83,47 +84,46 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
   const canSubmit = nextLatex.trim().length > 0 && nextPreview.ok;
 
   return (
-    <div className="rounded-2xl border border-sky-400/45 bg-gradient-to-b from-[#16243D] to-[#111A2E] p-3.5 space-y-3 shadow-xl shadow-sky-500/10">
+    <div className="rounded-ms-lg border-[1.5px] border-primary-ring bg-primary-25/50 p-3 space-y-2.5">
       {/* Header */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
-          <Sparkles className="w-4 h-4 text-amber-300" />
+        <div className="flex items-center gap-1.5 text-[12.5px] font-bold text-primary-700">
+          <Sparkles className="w-4 h-4 text-primary" />
           <span>{t("deriveWizardTitle")}</span>
         </div>
-        <button
-          type="button"
+        <IconButton
+          label={t("closeBtn")}
+          size="sm"
           onClick={onCancel}
-          className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-slate-700/60 transition-colors"
-          title={t("closeBtn")}
         >
           <X className="w-3.5 h-3.5" />
-        </button>
+        </IconButton>
       </div>
 
       {/* Original formula */}
-      <div className="rounded-xl bg-[#080D1A] border border-slate-400/15 px-3 py-2 space-y-1">
-        <div className="text-[10px] text-slate-400">
+      <div className="rounded-ms-sm bg-ms-surface border border-ms-line px-3 py-2 space-y-1">
+        <div className="text-[10.5px] font-medium text-ms-faint">
           {t("deriveOriginalLabel", { name: sourceObject.name })}
         </div>
         {sourcePreview.ok && sourcePreview.html ? (
           <div
-            className="katex-preview-box overflow-x-auto text-center py-0.5"
+            className="katex-preview-box-light overflow-x-auto text-center py-0.5 text-ms-ink"
             dangerouslySetInnerHTML={{ __html: sourcePreview.html }}
           />
         ) : (
-          <div className="text-xs font-mono text-slate-300 text-center">
+          <div className="text-xs font-mono text-ms-muted text-center">
             {sourceObject.props.latex}
           </div>
         )}
       </div>
 
-      <div className="flex items-center justify-center text-sky-400/80 -my-1">
+      <div className="flex items-center justify-center text-primary -my-1">
         <ArrowDown className="w-4 h-4" />
       </div>
 
       {/* Next formula input */}
       <div className="space-y-1.5">
-        <label className="text-[11px] font-medium text-slate-200 block">
+        <label className="text-[11.5px] font-bold text-ms-ink block">
           {t("deriveNextLabel")}
         </label>
         <textarea
@@ -133,11 +133,11 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
           onChange={(e) => setNextLatex(e.target.value)}
           spellCheck={false}
           placeholder={t("deriveNextPlaceholder")}
-          className="w-full rounded-lg bg-[#0B1120] border border-sky-400/35 focus:border-sky-400 px-2.5 py-2 text-xs font-mono text-slate-100 outline-none resize-y leading-relaxed"
+          className="w-full rounded-ms-sm bg-ms-surface border-[1.5px] border-primary-ring focus:border-primary px-2.5 py-2 text-xs font-mono text-ms-ink outline-none resize-y leading-relaxed"
         />
 
         {/* Quick LaTeX chips */}
-        <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto p-1.5 rounded-lg bg-[#0B1120]/70 border border-slate-400/10">
+        <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto p-1.5 rounded-ms-sm bg-ms-sunken border border-ms-line">
           {LATEX_SNIPPETS.slice(0, 12).map((item) => {
             const loc = getLocalizedLatexSnippet(item, lang);
             return (
@@ -146,7 +146,7 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
                 type="button"
                 onClick={() => insertSnippet(item.snippet)}
                 title={`${loc.label}: ${item.snippet}`}
-                className="px-1.5 py-0.5 rounded text-[10px] bg-[#182235] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 transition-colors"
+                className="px-1.5 py-0.5 rounded-md text-[10.5px] font-medium bg-ms-surface hover:bg-primary-25 text-ms-muted hover:text-primary-600 border border-ms-line hover:border-primary-ring transition-colors"
               >
                 {loc.label}
               </button>
@@ -156,11 +156,11 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
       </div>
 
       {/* Live 0ms KaTeX preview */}
-      <div className="rounded-xl bg-[#080D1A] border border-sky-400/20 px-3 py-2 min-h-[48px] flex flex-col justify-center">
-        <div className="flex items-center justify-between text-[10px] text-slate-500 mb-0.5">
+      <div className="rounded-ms-sm bg-ms-surface border border-ms-line px-3 py-2 min-h-[48px] flex flex-col justify-center">
+        <div className="flex items-center justify-between text-[10.5px] text-ms-faint mb-0.5">
           <span>{t("derivePreviewLabel")}</span>
           {!nextPreview.ok && (
-            <span className="text-amber-400 inline-flex items-center gap-1">
+            <span className="text-sun-800 bg-sun-50 px-1.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1">
               <AlertTriangle className="w-3 h-3" />
               {t("latexIncomplete")}
             </span>
@@ -169,29 +169,29 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
         {nextPreview.ok ? (
           nextPreview.html ? (
             <div
-              className="katex-preview-box overflow-x-auto text-center py-0.5"
+              className="katex-preview-box-light overflow-x-auto text-center py-0.5 text-ms-ink"
               dangerouslySetInnerHTML={{ __html: nextPreview.html }}
             />
           ) : (
-            <div className="text-[11px] text-slate-500 text-center">
+            <div className="text-[11px] text-ms-faint text-center">
               {t("latexEmptyHint")}
             </div>
           )
         ) : (
-          <div className="text-[11px] font-mono text-amber-300/90 break-words">
+          <div className="text-[11px] font-mono text-sun-800 break-words">
             {nextPreview.error}
           </div>
         )}
       </div>
 
       {/* Auto-detected shared tokens preview */}
-      <div className="rounded-xl bg-[#0B1120]/80 border border-slate-400/15 px-2.5 py-2 space-y-1.5">
-        <div className="flex items-center justify-between text-[10px]">
-          <span className="text-slate-300 font-medium inline-flex items-center gap-1">
-            <Wand2 className="w-3 h-3 text-sky-400" />
+      <div className="rounded-ms-sm bg-ms-surface border border-ms-line px-2.5 py-2 space-y-1.5">
+        <div className="flex items-center justify-between text-[11px]">
+          <span className="text-ms-ink font-semibold inline-flex items-center gap-1">
+            <Wand2 className="w-3 h-3 text-primary" />
             {t("deriveSharedTokensLabel")}
           </span>
-          <span className="font-mono text-sky-300">
+          <span className="font-mono font-semibold text-primary-600">
             {t("deriveTokensCount", { count: sharedTokens.length })}
           </span>
         </div>
@@ -200,35 +200,31 @@ export const FormulaDeriveWizard: React.FC<FormulaDeriveWizardProps> = ({
             {sharedTokens.map((tok) => (
               <span
                 key={tok}
-                className="px-1.5 py-0.5 rounded text-[11px] font-mono bg-sky-500/15 text-sky-200 border border-sky-400/30"
+                className="px-1.5 py-0.5 rounded-md text-[11px] font-mono bg-primary-50 text-primary-700 border border-primary-ring"
               >
                 {tok}
               </span>
             ))}
           </div>
         ) : (
-          <div className="text-[10px] text-slate-500">{t("deriveNoTokens")}</div>
+          <div className="text-[11px] text-ms-faint">{t("deriveNoTokens")}</div>
         )}
       </div>
 
       {/* Submit Actions */}
       <div className="flex items-center justify-end gap-2 pt-0.5">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="px-3 py-1.5 rounded-lg text-xs text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-700 transition-colors"
-        >
+        <Button variant="line" size="sm" onClick={onCancel}>
           {t("deriveCancel")}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="primary"
+          size="sm"
           disabled={!canSubmit}
           onClick={() => onConfirm(nextLatex)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-gradient-to-r from-sky-400 to-amber-300 hover:from-sky-300 hover:to-amber-200 text-slate-950 disabled:opacity-40 disabled:pointer-events-none shadow-md shadow-sky-500/20 transition-all"
+          icon={<Sparkles className="w-3.5 h-3.5" />}
         >
-          <Sparkles className="w-3.5 h-3.5" />
           {t("deriveConfirm")}
-        </button>
+        </Button>
       </div>
     </div>
   );

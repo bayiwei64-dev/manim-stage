@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
-import { EditorState, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
+import {
+  EditorState,
+  RangeSetBuilder,
+  StateEffect,
+  StateField,
+} from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
 import { basicSetup } from "codemirror";
 import { python } from "@codemirror/lang-python";
-import { oneDark } from "@codemirror/theme-one-dark";
 import {
   Check,
   Copy,
@@ -13,8 +17,9 @@ import {
   Unlock,
 } from "lucide-react";
 import { useI18n } from "../../i18n";
+import { lightTheme } from "../Code/lightTheme";
 
-interface LineRange {
+export interface LineRange {
   startLine: number;
   endLine: number;
 }
@@ -73,18 +78,20 @@ const highlightField = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 
-interface CodeViewerProps {
+export interface CodeViewerProps {
   code: string;
   activeRange: LineRange | null;
   errorLine: number | null;
   unlocked: boolean;
-  /** Compact single-line toolbar mode (e.g. inside 50/50 split view) */
+  /** Compact single-line toolbar mode */
   compact?: boolean;
-  onUnlock: () => void;
-  onRestoreSync: () => void;
+  /** Hides built-in toolbar when embedded inside Concept A CodeDrawer */
+  hideHeader?: boolean;
+  onUnlock?: () => void;
+  onRestoreSync?: () => void;
   onChangeCode: (nextCode: string) => void;
-  onCopy: () => void;
-  onDownload: () => void;
+  onCopy?: () => void;
+  onDownload?: () => void;
 }
 
 export const CodeViewer: React.FC<CodeViewerProps> = ({
@@ -93,6 +100,7 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
   errorLine,
   unlocked,
   compact = false,
+  hideHeader = false,
   onUnlock,
   onRestoreSync,
   onChangeCode,
@@ -115,7 +123,7 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
     const extensions = [
       basicSetup,
       python(),
-      oneDark,
+      lightTheme,
       highlightField,
       EditorState.readOnly.of(!unlocked),
       EditorView.editable.of(unlocked),
@@ -178,108 +186,121 @@ export const CodeViewer: React.FC<CodeViewerProps> = ({
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      onCopy();
+      onCopy?.();
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      onCopy();
+      onCopy?.();
     }
   };
 
   const lineCount = code.split("\n").length;
 
   return (
-    <div className="h-full flex flex-col bg-[#0B1120] rounded-xl border border-slate-400/15 overflow-hidden">
-      {/* Toolbar */}
-      <div className="px-3 py-1.5 bg-[#131C31] border-b border-slate-400/15 flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
-        <div className="flex items-center gap-2 min-w-0 shrink-0">
-          {unlocked ? (
-            <span
-              title={t("codeUnlockedBadge")}
-              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/35 whitespace-nowrap shrink-0"
-            >
-              <Unlock className="w-3 h-3 shrink-0" />
-              {compact ? t("codeUnlockedCompact") : t("codeUnlockedBadge")}
-            </span>
-          ) : (
-            <span
-              title={t("codeSyncBadge")}
-              className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30 whitespace-nowrap shrink-0"
-            >
-              <Lock className="w-3 h-3 shrink-0" />
-              {compact ? t("codeSyncCompact") : t("codeSyncBadge")}
-            </span>
-          )}
-          {!compact && (
-            <span className="text-[11px] font-mono text-slate-500 hidden lg:inline whitespace-nowrap shrink-0">
-              {t("codeLinesUnit", { count: lineCount })}
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1.5 shrink-0">
-          {unlocked ? (
-            <button
-              type="button"
-              onClick={onRestoreSync}
-              className={`inline-flex items-center gap-1 rounded-lg font-medium bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-400/30 transition-colors whitespace-nowrap shrink-0 ${
-                compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
-              }`}
-              title={t("codeRestoreBtn")}
-            >
-              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-              {compact ? t("codeRestoreCompact") : t("codeRestoreBtn")}
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={onUnlock}
-              className={`inline-flex items-center gap-1 rounded-lg font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap shrink-0 ${
-                compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
-              }`}
-              title={t("codeUnlockBtn")}
-            >
-              <Unlock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              {compact ? t("codeUnlockCompact") : t("codeUnlockBtn")}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => void handleCopyClick()}
-            className={`inline-flex items-center gap-1 rounded-lg font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap shrink-0 ${
-              compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
-            }`}
-            title={t("codeCopyBtn")}
-          >
-            {copied ? (
-              <>
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                {t("codeCopiedBtn")}
-              </>
+    <div
+      className={`h-full flex flex-col bg-ms-sunken overflow-hidden ${
+        hideHeader ? "" : "rounded-ms-md border border-ms-line"
+      }`}
+    >
+      {/* Optional Standalone Warm-Light Toolbar */}
+      {!hideHeader && (
+        <div className="px-3 py-1.5 bg-ms-surface border-b border-ms-line flex items-center justify-between gap-2 shrink-0 overflow-x-auto">
+          <div className="flex items-center gap-2 min-w-0 shrink-0">
+            {unlocked ? (
+              <span
+                title={t("codeUnlockedBadge")}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sun-50 text-sun-800 border border-sun/45 whitespace-nowrap shrink-0"
+              >
+                <Unlock className="w-3 h-3 shrink-0" />
+                {compact ? t("codeUnlockedCompact") : t("codeUnlockedBadge")}
+              </span>
             ) : (
-              <>
-                <Copy className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                {t("codeCopyBtn")}
-              </>
+              <span
+                title={t("codeSyncBadge")}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full bg-mint-50 text-mint-700 border border-mint/35 whitespace-nowrap shrink-0"
+              >
+                <Lock className="w-3 h-3 shrink-0" />
+                {compact ? t("codeSyncCompact") : t("codeSyncBadge")}
+              </span>
             )}
-          </button>
+            {!compact && (
+              <span className="text-[11px] font-mono text-ms-faint hidden lg:inline whitespace-nowrap shrink-0">
+                {t("codeLinesUnit", { count: lineCount })}
+              </span>
+            )}
+          </div>
 
-          <button
-            type="button"
-            onClick={onDownload}
-            className={`inline-flex items-center gap-1 rounded-lg font-medium bg-[#182235] hover:bg-[#1E2A42] text-slate-200 border border-slate-400/20 transition-colors whitespace-nowrap shrink-0 ${
-              compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
-            }`}
-            title={t("codeDownloadPy")}
-          >
-            <Download className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-            {compact ? ".py" : t("codeDownloadPy")}
-          </button>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {unlocked
+              ? onRestoreSync && (
+                  <button
+                    type="button"
+                    onClick={onRestoreSync}
+                    className={`inline-flex items-center gap-1 rounded-lg font-semibold bg-primary-50 hover:bg-primary-25 text-primary-700 border border-primary-ring transition-colors whitespace-nowrap shrink-0 ${
+                      compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
+                    }`}
+                    title={t("codeRestoreBtn")}
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    {compact ? t("codeRestoreCompact") : t("codeRestoreBtn")}
+                  </button>
+                )
+              : onUnlock && (
+                  <button
+                    type="button"
+                    onClick={onUnlock}
+                    className={`inline-flex items-center gap-1 rounded-lg font-semibold bg-ms-surface hover:bg-ms-sunken text-ms-ink border border-ms-line transition-colors whitespace-nowrap shrink-0 ${
+                      compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
+                    }`}
+                    title={t("codeUnlockBtn")}
+                  >
+                    <Unlock className="w-3.5 h-3.5 text-sun-800 shrink-0" />
+                    {compact ? t("codeUnlockCompact") : t("codeUnlockBtn")}
+                  </button>
+                )}
+
+            <button
+              type="button"
+              onClick={() => void handleCopyClick()}
+              className={`inline-flex items-center gap-1 rounded-lg font-semibold bg-ms-surface hover:bg-ms-sunken text-ms-ink border border-ms-line transition-colors whitespace-nowrap shrink-0 ${
+                compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
+              }`}
+              title={t("codeCopyBtn")}
+            >
+              {copied ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-mint-700 shrink-0" />
+                  {t("codeCopiedBtn")}
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5 text-ms-muted shrink-0" />
+                  {t("codeCopyBtn")}
+                </>
+              )}
+            </button>
+
+            {onDownload && (
+              <button
+                type="button"
+                onClick={onDownload}
+                className={`inline-flex items-center gap-1 rounded-lg font-semibold bg-ms-surface hover:bg-ms-sunken text-ms-ink border border-ms-line transition-colors whitespace-nowrap shrink-0 ${
+                  compact ? "px-2 py-1 text-[11px]" : "px-2.5 py-1 text-xs"
+                }`}
+                title={t("codeDownloadPy")}
+              >
+                <Download className="w-3.5 h-3.5 text-primary-600 shrink-0" />
+                {compact ? ".py" : t("codeDownloadPy")}
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* CodeMirror mount host */}
-      <div ref={hostRef} className="cm-studio-wrapper flex-1 min-h-0 overflow-hidden" />
+      {/* CodeMirror 6 Warm Light Host */}
+      <div
+        ref={hostRef}
+        className="cm-ms-light flex-1 min-h-0 overflow-hidden"
+      />
     </div>
   );
 };

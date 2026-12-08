@@ -4,19 +4,28 @@ import { AlertTriangle, Sparkles } from "lucide-react";
 import { LATEX_SNIPPETS } from "../../core";
 import { getLocalizedLatexSnippet, useI18n } from "../../i18n";
 
-interface LatexFieldProps {
+export interface LatexFieldProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  /** Highlights input in amber when located from ErrorCard */
+  hasError?: boolean;
+  /** Compact mode trims snippet list height inside FloatingCard */
+  compact?: boolean;
+  inputRef?: React.MutableRefObject<HTMLTextAreaElement | null>;
 }
 
 export const LatexField: React.FC<LatexFieldProps> = ({
   value,
   onChange,
   placeholder,
+  hasError = false,
+  compact = false,
+  inputRef,
 }) => {
   const { lang, t } = useI18n();
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const internalRef = useRef<HTMLTextAreaElement | null>(null);
+  const textareaRef = inputRef ?? internalRef;
 
   const rendered = useMemo(() => {
     const trimmed = value.trim();
@@ -56,25 +65,35 @@ export const LatexField: React.FC<LatexFieldProps> = ({
     });
   };
 
+  const showErrorBorder = hasError || !rendered.ok;
+
   return (
     <div className="space-y-2">
       <textarea
         ref={textareaRef}
-        rows={3}
+        rows={compact ? 2 : 3}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder || t("latexPlaceholder")}
         spellCheck={false}
-        className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-2 text-xs font-mono text-slate-100 outline-none resize-y leading-relaxed"
+        className={`w-full rounded-ms-sm border-[1.5px] px-2.5 py-2 text-xs font-mono text-ms-ink outline-none resize-y leading-relaxed transition-colors ${
+          showErrorBorder
+            ? "bg-sun-50/40 border-sun focus:border-sun-800 ring-2 ring-sun/25"
+            : "bg-ms-sunken border-ms-line focus:border-primary focus:bg-ms-surface"
+        }`}
       />
 
       {/* Clickable LaTeX Quick-Snippet Toolbar */}
       <div className="space-y-1">
-        <div className="flex items-center gap-1 text-[10px] text-slate-400">
-          <Sparkles className="w-3 h-3 text-amber-400" />
+        <div className="flex items-center gap-1 text-[11px] font-medium text-ms-muted">
+          <Sparkles className="w-3 h-3 text-primary" />
           <span>{t("latexQuickTitle")}</span>
         </div>
-        <div className="flex flex-wrap gap-1 max-h-24 overflow-y-auto p-1.5 rounded-lg bg-[#0B1120]/80 border border-slate-400/10">
+        <div
+          className={`flex flex-wrap gap-1 overflow-y-auto p-1.5 rounded-ms-sm bg-ms-sunken border border-ms-line ${
+            compact ? "max-h-[72px]" : "max-h-24"
+          }`}
+        >
           {LATEX_SNIPPETS.map((item) => {
             const loc = getLocalizedLatexSnippet(item, lang);
             return (
@@ -83,7 +102,7 @@ export const LatexField: React.FC<LatexFieldProps> = ({
                 type="button"
                 onClick={() => insertSnippet(item.snippet)}
                 title={`${loc.label}${loc.description ? ` · ${loc.description}` : ""}: ${item.snippet}`}
-                className="px-2 py-0.5 rounded-md text-[11px] bg-[#182235] hover:bg-sky-500/20 text-slate-200 hover:text-sky-200 border border-slate-400/15 hover:border-sky-400/35 transition-colors"
+                className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-ms-surface hover:bg-primary-25 text-ms-muted hover:text-primary-600 border border-ms-line hover:border-primary-ring transition-colors"
               >
                 {loc.label}
               </button>
@@ -93,12 +112,12 @@ export const LatexField: React.FC<LatexFieldProps> = ({
       </div>
 
       {/* 0ms Live KaTeX Rendered Preview Box */}
-      <div className="rounded-xl bg-[#080D1A] border border-slate-400/15 p-3 min-h-[56px] flex flex-col justify-center">
-        <div className="text-[10px] text-slate-500 mb-1 flex items-center justify-between">
+      <div className="rounded-ms-md bg-ms-sunken border border-ms-line p-2.5 min-h-[52px] flex flex-col justify-center">
+        <div className="text-[10.5px] text-ms-faint mb-1 flex items-center justify-between gap-2">
           <span>{t("latexLivePreview")}</span>
           {!rendered.ok && (
-            <span className="text-amber-400 inline-flex items-center gap-1">
-              <AlertTriangle className="w-3 h-3" />
+            <span className="text-sun-800 bg-sun-50 px-1.5 py-0.5 rounded-full font-semibold inline-flex items-center gap-1">
+              <AlertTriangle className="w-3 h-3 shrink-0" />
               {t("latexIncomplete")}
             </span>
           )}
@@ -106,16 +125,16 @@ export const LatexField: React.FC<LatexFieldProps> = ({
         {rendered.ok ? (
           rendered.html ? (
             <div
-              className="katex-preview-box overflow-x-auto py-0.5 text-center"
+              className="katex-preview-box-light overflow-x-auto py-0.5 text-center text-ms-ink"
               dangerouslySetInnerHTML={{ __html: rendered.html }}
             />
           ) : (
-            <div className="text-xs text-slate-500 text-center py-1">
+            <div className="text-xs text-ms-faint text-center py-1">
               {t("latexEmptyHint")}
             </div>
           )
         ) : (
-          <div className="text-[11px] text-amber-300/90 font-mono leading-relaxed break-words">
+          <div className="text-[11px] text-sun-800 font-mono leading-relaxed break-words">
             {rendered.error}
           </div>
         )}

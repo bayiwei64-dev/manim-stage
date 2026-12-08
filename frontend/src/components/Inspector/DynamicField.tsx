@@ -2,18 +2,30 @@ import React, { useState } from "react";
 import { Plus, Sparkles, X } from "lucide-react";
 import type { InspectorFieldSpec, SceneObject } from "../../core";
 import { getLocalizedFieldLabel, useI18n } from "../../i18n";
+import { Toggle } from "../common";
 import { ColorField } from "./ColorField";
 import { ExpressionField } from "./ExpressionField";
 import { LatexField } from "./LatexField";
 
-interface DynamicFieldProps {
+export interface DynamicFieldProps {
   field: InspectorFieldSpec;
   value: unknown;
   onChange: (value: unknown) => void;
   allObjects: SceneObject[];
   excludeObjectId?: string;
   onSmartMatch?: () => void;
+  /** Optional custom label override (e.g. friendlier basic-field label in ObjectCard) */
+  labelOverride?: string;
+  /** Compact visual mode inside FloatingCard basic section */
+  compact?: boolean;
+  /** Highlights field when located from ErrorCard */
+  hasError?: boolean;
+  /** Ref forwarded to LaTeX textarea for error focus */
+  latexInputRef?: React.MutableRefObject<HTMLTextAreaElement | null>;
 }
+
+const INPUT_CLASS =
+  "w-full rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-2.5 py-1.5 text-[12.5px] text-ms-ink outline-none transition-colors";
 
 export const DynamicField: React.FC<DynamicFieldProps> = ({
   field,
@@ -22,10 +34,15 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
   allObjects,
   excludeObjectId,
   onSmartMatch,
+  labelOverride,
+  compact = false,
+  hasError = false,
+  latexInputRef,
 }) => {
   const { lang, t } = useI18n();
   const [tagDraft, setTagDraft] = useState("");
   const loc = getLocalizedFieldLabel(field, lang);
+  const label = labelOverride ?? loc.label;
   const unit =
     (field.type === "number" || field.type === "slider") && field.unit
       ? field.unit
@@ -38,11 +55,11 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
         if (field.multiline) {
           return (
             <textarea
-              rows={field.rows ?? 2}
+              rows={compact ? 2 : field.rows ?? 2}
               value={strVal}
               onChange={(e) => onChange(e.target.value)}
               placeholder={loc.placeholder}
-              className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none resize-y"
+              className={`${INPUT_CLASS} resize-y`}
             />
           );
         }
@@ -52,7 +69,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             value={strVal}
             onChange={(e) => onChange(e.target.value)}
             placeholder={loc.placeholder}
-            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+            className={INPUT_CLASS}
           />
         );
       }
@@ -64,6 +81,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             value={strVal}
             onChange={(v) => onChange(v)}
             placeholder={loc.placeholder}
+            compact={compact}
+            hasError={hasError}
+            inputRef={latexInputRef}
           />
         );
       }
@@ -75,13 +95,21 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             value={strVal}
             onChange={(v) => onChange(v)}
             presets={field.presets}
+            hasError={hasError}
           />
         );
       }
 
       case "color": {
         const strVal = typeof value === "string" ? value : "#38BDF8";
-        return <ColorField value={strVal} onChange={(v) => onChange(v)} />;
+        return (
+          <ColorField
+            value={strVal}
+            onChange={(v) => onChange(v)}
+            compact={compact}
+            ariaLabel={label}
+          />
+        );
       }
 
       case "number": {
@@ -99,10 +127,10 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 const parsed = Number(e.target.value);
                 if (!Number.isNaN(parsed)) onChange(parsed);
               }}
-              className="flex-1 rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
+              className="flex-1 min-w-0 rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-2.5 py-1.5 text-xs font-mono tabular-nums text-ms-ink outline-none transition-colors"
             />
             {unit && (
-              <span className="text-[11px] font-mono text-slate-400 shrink-0">
+              <span className="text-[11px] font-mono text-ms-faint shrink-0">
                 {unit}
               </span>
             )}
@@ -113,7 +141,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
       case "slider": {
         const numVal = typeof value === "number" ? value : field.min;
         return (
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <input
               type="range"
               min={field.min}
@@ -121,7 +149,8 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               step={field.step}
               value={numVal}
               onChange={(e) => onChange(Number(e.target.value))}
-              className="flex-1 studio-slider"
+              aria-label={label}
+              className="flex-1 ms-slider"
             />
             <div className="flex items-center gap-1 shrink-0">
               <input
@@ -130,14 +159,15 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 max={field.max}
                 step={field.step}
                 value={numVal}
+                aria-label={`${label} value`}
                 onChange={(e) => {
                   const parsed = Number(e.target.value);
                   if (!Number.isNaN(parsed)) onChange(parsed);
                 }}
-                className="w-16 text-right rounded-md bg-[#0B1120] border border-slate-400/20 px-1.5 py-1 text-xs font-mono text-slate-100 outline-none focus:border-sky-400"
+                className="w-16 text-right rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-1.5 py-1 text-xs font-mono tabular-nums text-ms-ink outline-none transition-colors"
               />
               {unit && (
-                <span className="text-[10px] font-mono text-slate-400">
+                <span className="text-[10.5px] font-mono text-ms-faint">
                   {unit}
                 </span>
               )}
@@ -149,28 +179,16 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
       case "boolean": {
         const checked = Boolean(value);
         return (
-          <label className="inline-flex items-center gap-2.5 cursor-pointer select-none">
-            <button
-              type="button"
-              role="switch"
-              aria-checked={checked}
-              onClick={() => onChange(!checked)}
-              className={`relative w-9 h-5 rounded-full transition-colors border ${
-                checked
-                  ? "bg-sky-500 border-sky-400"
-                  : "bg-slate-700 border-slate-600"
-              }`}
-            >
-              <span
-                className={`block w-3.5 h-3.5 rounded-full bg-white shadow transition-transform ${
-                  checked ? "translate-x-4" : "translate-x-0.5"
-                }`}
-              />
-            </button>
-            <span className="text-xs text-slate-300">
+          <div className="flex items-center gap-2.5">
+            <Toggle
+              checked={checked}
+              onChange={(next) => onChange(next)}
+              aria-label={label}
+            />
+            <span className="text-xs font-medium text-ms-muted">
               {checked ? t("boolOn") : t("boolOff")}
             </span>
-          </label>
+          </div>
         );
       }
 
@@ -181,10 +199,10 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
           <select
             value={strVal}
             onChange={(e) => onChange(e.target.value)}
-            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+            className={INPUT_CLASS}
           >
             {opts.map((opt) => (
-              <option key={opt.value} value={opt.value} className="bg-[#131C31]">
+              <option key={opt.value} value={opt.value} className="bg-white text-ms-ink">
                 {opt.label}
               </option>
             ))}
@@ -204,9 +222,9 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
             {axisLabels.slice(0, 2).map((axis, idx) => (
               <div
                 key={axis}
-                className="flex items-center gap-1.5 rounded-lg bg-[#0B1120] border border-slate-400/20 px-2 py-1"
+                className="flex items-center gap-1.5 rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus-within:border-primary focus-within:bg-ms-surface px-2 py-1 transition-colors"
               >
-                <span className="text-[11px] font-mono text-sky-400 shrink-0">
+                <span className="text-[11px] font-mono font-semibold text-primary-600 shrink-0">
                   {axis}
                 </span>
                 <input
@@ -220,7 +238,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                     next[idx] = Number(e.target.value) || 0;
                     onChange(next);
                   }}
-                  className="w-full bg-transparent text-xs font-mono text-slate-100 outline-none text-right"
+                  className="w-full min-w-0 bg-transparent text-xs font-mono tabular-nums text-ms-ink outline-none text-right"
                 />
               </div>
             ))}
@@ -247,7 +265,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
           <div className="grid grid-cols-3 gap-1.5">
             {labels.slice(0, 3).map((lbl, idx) => (
               <div key={lbl} className="space-y-0.5">
-                <span className="text-[10px] text-slate-500 block">{lbl}</span>
+                <span className="text-[10.5px] text-ms-faint block">{lbl}</span>
                 <input
                   type="number"
                   step={idx === 2 ? Math.min(0.5, defaultStep) : defaultStep}
@@ -257,7 +275,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                     next[idx] = Number(e.target.value);
                     onChange(next);
                   }}
-                  className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2 py-1 text-xs font-mono text-slate-100 outline-none text-center"
+                  className="w-full rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-2 py-1 text-xs font-mono tabular-nums text-ms-ink outline-none text-center transition-colors"
                 />
               </div>
             ))}
@@ -273,14 +291,14 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
         const labels = loc.labels ?? [t("range2Start"), t("range2End")];
         return (
           <div className="space-y-1.5">
-            <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+            <label className="inline-flex items-center gap-2 text-[11.5px] text-ms-muted cursor-pointer">
               <input
                 type="checkbox"
                 checked={hasRange}
                 onChange={(e) =>
                   onChange(e.target.checked ? [-3, 3] : undefined)
                 }
-                className="accent-sky-400 rounded"
+                className="accent-primary rounded"
               />
               <span>{t("range2CustomToggle")}</span>
             </label>
@@ -288,7 +306,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 {labels.slice(0, 2).map((lbl, idx) => (
                   <div key={lbl} className="space-y-0.5">
-                    <span className="text-[10px] text-slate-500 block">{lbl}</span>
+                    <span className="text-[10.5px] text-ms-faint block">{lbl}</span>
                     <input
                       type="number"
                       step={field.step ?? 0.5}
@@ -298,7 +316,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                         next[idx] = Number(e.target.value);
                         onChange(next);
                       }}
-                      className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2 py-1 text-xs font-mono text-slate-100 outline-none text-center"
+                      className="w-full rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-2 py-1 text-xs font-mono tabular-nums text-ms-ink outline-none text-center transition-colors"
                     />
                   </div>
                 ))}
@@ -334,12 +352,13 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                   }
                 }}
                 placeholder={loc.itemPlaceholder || t("stringListPlaceholder")}
-                className="flex-1 rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs font-mono text-slate-100 outline-none"
+                className="flex-1 min-w-0 rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-2.5 py-1.5 text-xs font-mono text-ms-ink outline-none transition-colors"
               />
               <button
                 type="button"
                 onClick={addTag}
-                className="p-1.5 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 border border-sky-400/30 transition-colors"
+                aria-label="Add token"
+                className="p-1.5 rounded-ms-sm bg-primary-50 hover:bg-primary-25 text-primary-600 border border-primary-ring transition-colors"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -350,13 +369,14 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
                 {tags.map((tag) => (
                   <span
                     key={tag}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-sky-500/15 text-sky-200 border border-sky-400/30"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-mono bg-primary-50 text-primary-700 border border-primary-ring"
                   >
                     {tag}
                     <button
                       type="button"
                       onClick={() => onChange(tags.filter((item) => item !== tag))}
-                      className="text-sky-300/70 hover:text-rose-300"
+                      aria-label={`Remove ${tag}`}
+                      className="text-primary-600/70 hover:text-rose2-700"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -365,7 +385,7 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               </div>
             )}
 
-            <p className="text-[10px] text-slate-400 leading-relaxed">
+            <p className="text-[11px] text-ms-faint leading-relaxed">
               {t("stringListTip")}
             </p>
           </div>
@@ -394,15 +414,15 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
               const nextVal = e.target.value;
               onChange(nextVal === "" && field.allowEmpty ? "" : nextVal);
             }}
-            className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+            className={INPUT_CLASS}
           >
-            <option value="">
+            <option value="" className="bg-white text-ms-muted">
               {field.allowEmpty
                 ? t("objectRefEmptyOptional")
                 : t("objectRefEmptyRequired")}
             </option>
             {candidates.map((obj) => (
-              <option key={obj.id} value={obj.id} className="bg-[#131C31]">
+              <option key={obj.id} value={obj.id} className="bg-white text-ms-ink">
                 {obj.name} ({obj.varName})
               </option>
             ))}
@@ -418,21 +438,21 @@ export const DynamicField: React.FC<DynamicFieldProps> = ({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <label className="text-xs font-medium text-slate-200">{loc.label}</label>
+        <label className="text-[12px] font-bold text-ms-ink">{label}</label>
         {field.type === "stringList" && onSmartMatch && (
           <button
             type="button"
             onClick={onSmartMatch}
-            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 border border-amber-400/35 transition-colors"
+            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-sun-50 hover:bg-sun/25 text-sun-800 border border-sun/40 transition-colors"
           >
-            <Sparkles className="w-3 h-3 text-amber-300" />
+            <Sparkles className="w-3 h-3 text-sun-800" />
             {t("smartMatchBtn")}
           </button>
         )}
       </div>
       {renderControl()}
-      {loc.description && field.type !== "stringList" && (
-        <p className="text-[11px] text-slate-400 leading-relaxed">
+      {loc.description && field.type !== "stringList" && !compact && (
+        <p className="text-[11px] text-ms-faint leading-relaxed">
           {loc.description}
         </p>
       )}

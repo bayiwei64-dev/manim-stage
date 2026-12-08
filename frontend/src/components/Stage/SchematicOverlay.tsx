@@ -41,8 +41,20 @@ export interface SchematicOverlayProps {
   overlayMode?: boolean;
   /** Enables 60fps direct manipulation (dragging, handles, quick-action toolbar). */
   interactive?: boolean;
-  /** Compact thumbnail mode (e.g. TemplateGalleryModal cards) */
+  /** Compact thumbnail mode (e.g. TemplateGalleryModal / SceneThumb cards) */
   compact?: boolean;
+  /** Fill parent aspect-fitted bezel 100% without inner frame border */
+  fillContainer?: boolean;
+  /** Optional subset of visible object IDs (e.g. SceneThumb visibility after step N) */
+  visibleObjectIds?: string[];
+  /** Optional suffix appended to selected pill badge (e.g. "淡入" in Step 2) */
+  selectionBadgeSuffix?: string | null;
+  /** Optional faulty object ID highlighted with amber dashed outline + '!' badge (#error) */
+  errorObjectId?: string | null;
+  /** Reports viewport DOMRect of selected (or faulty) object for FloatingCard anchoring */
+  onSelectionRect?: (rect: DOMRect | null) => void;
+  /** Notifies parent when interactive drag starts/ends so FloatingCard freezes without jitter */
+  onDragStateChange?: (dragging: boolean) => void;
   /** Optional callback when clicking empty canvas background */
   onSelectBackground?: () => void;
 }
@@ -108,6 +120,12 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
   overlayMode = false,
   interactive,
   compact = false,
+  fillContainer = false,
+  visibleObjectIds,
+  selectionBadgeSuffix,
+  errorObjectId,
+  onSelectionRect,
+  onDragStateChange,
   onSelectBackground,
 }) => {
   const { lang, t } = useI18n();
@@ -175,6 +193,11 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
   const byId = useMemo(
     () => new Map<string, SceneObject>(document.objects.map((o) => [o.id, o])),
     [document.objects]
+  );
+
+  const visibleIdSet = useMemo(
+    () => (visibleObjectIds ? new Set(visibleObjectIds) : null),
+    [visibleObjectIds]
   );
 
   // Deduplicate overlapping TransformMatchingTex sibling formulas on static canvas:
@@ -351,10 +374,14 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
 
   const finishDrag = useCallback(() => {
     if (!dragRef.current) return;
+    const wasMoved = dragRef.current.moved;
     dragRef.current = null;
     setDragHud(null);
     resumeUndo();
-  }, []);
+    if (wasMoved) {
+      onDragStateChange?.(false);
+    }
+  }, [onDragStateChange]);
 
   useEffect(() => {
     return () => {
@@ -452,7 +479,10 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
         e.clientY - session.startClientY
       );
       if (!session.moved && distPx < 3) return;
-      session.moved = true;
+      if (!session.moved) {
+        session.moved = true;
+        onDragStateChange?.(true);
+      }
 
       const worldPt = clientToWorld(e.clientX, e.clientY);
       if (!worldPt) return;
@@ -647,6 +677,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     updateObjectPlacement,
     updateObjectProp,
     finishDrag,
+    onDragStateChange,
     lang,
   ]);
 
@@ -666,6 +697,46 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
   const selectedObj =
     selectedObjRaw && !isNonVisualObject(selectedObjRaw) ? selectedObjRaw : null;
   const selectedBounds = selectedObj ? boundsMap.get(selectedObj.id) ?? null : null;
+
+  // Report viewport DOMRect of selected object (or errorObjectId fallback) for FloatingCard anchor
+  const anchorTargetId = selectedObj?.id ?? errorObjectId ?? null;
+  const anchorTargetBounds = anchorTargetId ? boundsMap.get(anchorTargetId) ?? null : null;
+
+  useEffect(() => {
+    if (!onSelectionRect) return;
+    const svg = svgRef.current;
+    if (!svg || !anchorTargetBounds || !anchorTargetId) {
+      onSelectionRect(null);
+      return;
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      const svgRect = svg.getBoundingClientRect();
+      if (svgRect.width <= 0 || svgRect.height <= 0) {
+        onSelectionRect(null);
+        return;
+      }
+      const leftFrac = (anchorTargetBounds.x - anchorTargetBounds.w / 2 + halfW) / frameW;
+      const rightFrac = (anchorTargetBounds.x + anchorTargetBounds.w / 2 + halfW) / frameW;
+      const topFrac = (halfH - (anchorTargetBounds.y + anchorTargetBounds.h / 2)) / frameH;
+      const botFrac = (halfH - (anchorTargetBounds.y - anchorTargetBounds.h / 2)) / frameH;
+      const x = svgRect.left + leftFrac * svgRect.width;
+      const y = svgRect.top + topFrac * svgRect.height;
+      const w = Math.max(8, (rightFrac - leftFrac) * svgRect.width);
+      const h = Math.max(8, (botFrac - topFrac) * svgRect.height);
+      onSelectionRect(new DOMRect(x, y, w, h));
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    onSelectionRect,
+    anchorTargetId,
+    anchorTargetBounds,
+    halfW,
+    halfH,
+    frameW,
+    frameH,
+    outerSize.w,
+    outerSize.h,
+  ]);
 
   const isSelectedTrackerLinked =
     selectedObj !== null &&
@@ -722,7 +793,12 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     if (!selectedObj) return;
     const name = selectedObj.name;
     deleteObject(selectedObj.id);
-    showToast(t("toastDeletedObject", { name }), "info");
+    showToast(t("toastDeletedUndo", { name }), "info", {
+      label: t("toastUndoAction"),
+      onClick: () => {
+        useSceneStore.temporal.getState().undo();
+      },
+    });
   };
 
   const stageOffset = useMemo(
@@ -850,19 +926,35 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
     >
       <div
         className={`relative overflow-hidden ${
-          !overlayMode && !compact
-            ? "rounded-xl border border-slate-400/20 shadow-2xl"
+          fillContainer
+            ? "w-full h-full"
+            : !overlayMode && !compact
+            ? "rounded-ms-xl border border-white/10 shadow-stage"
             : !overlayMode && compact
-            ? "rounded-lg border border-slate-400/15"
+            ? "rounded-lg"
             : ""
         }`}
-        style={stageStyle}
+        style={
+          fillContainer
+            ? {
+                width: "100%",
+                height: "100%",
+                backgroundColor: overlayMode
+                  ? "transparent"
+                  : document.settings.backgroundColor,
+              }
+            : stageStyle
+        }
       >
         {/* Layer 1: Exact Manim World-Space SVG Canvas */}
         <svg
           ref={svgRef}
           viewBox={`${-halfW} ${-halfH} ${frameW} ${frameH}`}
           preserveAspectRatio="xMidYMid meet"
+          role="img"
+          aria-label={
+            lang === "en" ? "Manim stage canvas" : "Manim 舞台画布"
+          }
           className={`w-full h-full block ${
             overlayMode ? "pointer-events-none" : ""
           }`}
@@ -874,7 +966,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           }}
         >
           {/* Subtle 1-unit Manim world grid & origin crosshair */}
-          <g opacity={overlayMode ? 0.3 : compact ? 0.25 : 0.42} pointerEvents="none">
+          <g opacity={overlayMode ? 0.25 : compact ? 0.18 : 0.34} pointerEvents="none">
             {xTicks.map((x) => (
               <line
                 key={`gx_${x}`}
@@ -882,9 +974,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 y1={-halfH}
                 x2={x}
                 y2={halfH}
-                stroke={x === 0 ? "#38BDF8" : "#475569"}
-                strokeWidth={x === 0 ? 0.028 : 0.013}
-                strokeDasharray={x === 0 ? undefined : "0.07 0.09"}
+                stroke={x === 0 ? "#A89CFF" : "#475569"}
+                strokeWidth={x === 0 ? 0.024 : 0.012}
+                strokeDasharray={x === 0 ? undefined : "0.06 0.09"}
               />
             ))}
             {yTicks.map((y) => (
@@ -894,18 +986,18 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 y1={-y}
                 x2={halfW}
                 y2={-y}
-                stroke={y === 0 ? "#38BDF8" : "#475569"}
-                strokeWidth={y === 0 ? 0.028 : 0.013}
-                strokeDasharray={y === 0 ? undefined : "0.07 0.09"}
+                stroke={y === 0 ? "#A89CFF" : "#475569"}
+                strokeWidth={y === 0 ? 0.024 : 0.012}
+                strokeDasharray={y === 0 ? undefined : "0.06 0.09"}
               />
             ))}
-            <circle cx={0} cy={0} r={0.06} fill="#38BDF8" />
+            <circle cx={0} cy={0} r={0.05} fill="#A89CFF" />
             {!compact && (
               <>
                 <text
                   x={0.13}
                   y={0.26}
-                  fontSize={0.2}
+                  fontSize={0.18}
                   fill="#94A3B8"
                   fontFamily="monospace"
                 >
@@ -914,7 +1006,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 <text
                   x={halfW - 0.92}
                   y={-0.12}
-                  fontSize={0.18}
+                  fontSize={0.16}
                   fill="#64748B"
                   fontFamily="monospace"
                 >
@@ -923,7 +1015,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                 <text
                   x={0.12}
                   y={-halfH + 0.28}
-                  fontSize={0.18}
+                  fontSize={0.16}
                   fill="#64748B"
                   fontFamily="monospace"
                 >
@@ -936,6 +1028,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           {/* All Visual Scene Objects (strictly excluding isNonVisual objects like value_tracker) */}
           {document.objects.map((obj) => {
             if (isNonVisualObject(obj) || hiddenMorphIds.has(obj.id)) return null;
+            if (visibleIdSet && !visibleIdSet.has(obj.id)) return null;
             const b = boundsMap.get(obj.id) ?? { x: 0, y: 0, w: 1.5, h: 0.8 };
             const isSelected = !compact && obj.id === selectedObjectId;
             const isHovered = isInteractive && obj.id === hoveredId && !dragHud;
@@ -989,7 +1082,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     fillOpacity={areaFillOpacity}
                     stroke={
                       isSelected
-                        ? "#38BDF8"
+                        ? "#A89CFF"
                         : isHovered || areaGeom.isSweepPreview
                         ? strokeCol
                         : "transparent"
@@ -1048,7 +1141,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       cy={cy}
                       r={r + 0.12}
                       fill="none"
-                      stroke="#38BDF8"
+                      stroke="#A89CFF"
                       strokeWidth={isSelected ? 0.036 : 0.022}
                       strokeDasharray="0.14 0.09"
                       opacity={isSelected ? 0.95 : 0.55}
@@ -1061,20 +1154,20 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                         y1={cy}
                         x2={cx + r}
                         y2={cy}
-                        stroke="#38BDF8"
+                        stroke="#A89CFF"
                         strokeWidth={0.024}
                         strokeDasharray="0.08 0.06"
                         opacity={0.75}
                         pointerEvents="none"
                       />
-                      <circle cx={cx} cy={cy} r={0.055} fill="#38BDF8" pointerEvents="none" />
+                      <circle cx={cx} cy={cy} r={0.055} fill="#A89CFF" pointerEvents="none" />
                       <circle
                         cx={cx + r}
                         cy={cy}
                         r={0.14}
-                        fill="#0F172A"
-                        stroke="#22D3EE"
-                        strokeWidth={0.045}
+                        fill="#FFFFFF"
+                        stroke="#7C6CF2"
+                        strokeWidth={0.05}
                         className="cursor-ew-resize"
                         onPointerDown={(e) => startDrag(e, "handle-radius", obj)}
                       />
@@ -1121,7 +1214,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       height={b.h + 0.2}
                       rx={obj.props.cornerRadius + 0.04}
                       fill="none"
-                      stroke="#38BDF8"
+                      stroke="#A89CFF"
                       strokeWidth={isSelected ? 0.036 : 0.022}
                       strokeDasharray="0.14 0.09"
                       opacity={isSelected ? 0.95 : 0.55}
@@ -1134,9 +1227,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       width={0.26}
                       height={0.26}
                       rx={0.05}
-                      fill="#0F172A"
-                      stroke="#22D3EE"
-                      strokeWidth={0.045}
+                      fill="#FFFFFF"
+                      stroke="#7C6CF2"
+                      strokeWidth={0.05}
                       className="cursor-nwse-resize"
                       onPointerDown={(e) => startDrag(e, "handle-rect-size", obj)}
                     />
@@ -1194,9 +1287,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     fillOpacity={overlayMode ? 0.08 : 0.22}
                     stroke={
                       isSelected
-                        ? "#38BDF8"
+                        ? "#A89CFF"
                         : isHovered
-                        ? "rgba(56,189,248,0.45)"
+                        ? "rgba(168,156,255,0.45)"
                         : "rgba(148,163,184,0.18)"
                     }
                     strokeWidth={isSelected ? 0.036 : 0.015}
@@ -1329,7 +1422,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                         <polyline
                           points={pts}
                           fill="none"
-                          stroke="#38BDF8"
+                          stroke="#A89CFF"
                           strokeWidth={isSelected ? 0.14 : 0.1}
                           opacity={isSelected ? 0.38 : 0.22}
                           strokeLinecap="round"
@@ -1489,9 +1582,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                         cx={sx1}
                         cy={sy1}
                         r={0.14}
-                        fill="#0F172A"
-                        stroke="#22D3EE"
-                        strokeWidth={0.045}
+                        fill="#FFFFFF"
+                        stroke="#7C6CF2"
+                        strokeWidth={0.05}
                         className="cursor-move"
                         onPointerDown={(e) => startDrag(e, "handle-start", obj)}
                       />
@@ -1499,9 +1592,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                         cx={sx2}
                         cy={sy2}
                         r={0.14}
-                        fill="#22D3EE"
-                        stroke="#0F172A"
-                        strokeWidth={0.04}
+                        fill="#7C6CF2"
+                        stroke="#FFFFFF"
+                        strokeWidth={0.045}
                         className="cursor-move"
                         onPointerDown={(e) => startDrag(e, "handle-end", obj)}
                       />
@@ -1567,7 +1660,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       cy={cy}
                       r={r + 0.13}
                       fill="none"
-                      stroke={isDynamicDot ? "#A855F7" : "#38BDF8"}
+                      stroke="#A89CFF"
                       strokeWidth={isSelected ? 0.038 : 0.022}
                       strokeDasharray="0.09 0.06"
                     />
@@ -1640,8 +1733,8 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                       width={len + 0.36}
                       height={obj.props.includeNumbers ? 0.92 : 0.72}
                       rx={0.12}
-                      fill="rgba(56,189,248,0.06)"
-                      stroke="#38BDF8"
+                      fill="rgba(124,108,242,0.08)"
+                      stroke="#A89CFF"
                       strokeWidth={isSelected ? 0.032 : 0.02}
                       strokeDasharray="0.12 0.08"
                     />
@@ -1800,18 +1893,18 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     rx={0.14}
                     fill={
                       isSelected
-                        ? "rgba(56, 189, 248, 0.13)"
+                        ? "rgba(124, 108, 242, 0.14)"
                         : isHovered
-                        ? "rgba(56, 189, 248, 0.07)"
+                        ? "rgba(124, 108, 242, 0.08)"
                         : overlayMode
                         ? "rgba(15, 23, 42, 0.55)"
                         : "transparent"
                     }
                     stroke={
                       isSelected
-                        ? "#38BDF8"
+                        ? "#A89CFF"
                         : isHovered
-                        ? "rgba(56, 189, 248, 0.55)"
+                        ? "rgba(168, 156, 255, 0.55)"
                         : overlayMode
                         ? strokeCol
                         : "rgba(148, 163, 184, 0.18)"
@@ -1868,18 +1961,18 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
                     rx={0.12}
                     fill={
                       isSelected
-                        ? "rgba(56, 189, 248, 0.13)"
+                        ? "rgba(124, 108, 242, 0.14)"
                         : isHovered
-                        ? "rgba(56, 189, 248, 0.07)"
+                        ? "rgba(124, 108, 242, 0.08)"
                         : overlayMode
                         ? "rgba(15, 23, 42, 0.5)"
                         : "transparent"
                     }
                     stroke={
                       isSelected
-                        ? "#38BDF8"
+                        ? "#A89CFF"
                         : isHovered
-                        ? "rgba(56, 189, 248, 0.55)"
+                        ? "rgba(168, 156, 255, 0.55)"
                         : overlayMode
                         ? strokeCol
                         : "transparent"
@@ -1924,10 +2017,101 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
             return null;
           })}
 
+          {/* Concept A Unified Lavender Selection Frame & 4-Corner Handles (step1.png / step2.png) */}
+          {!compact && !overlayMode && selectedObj && selectedBounds && (
+            <g pointerEvents="none">
+              <rect
+                x={selectedBounds.x - selectedBounds.w / 2 - 0.1}
+                y={-selectedBounds.y - selectedBounds.h / 2 - 0.1}
+                width={selectedBounds.w + 0.2}
+                height={selectedBounds.h + 0.2}
+                rx={0.14}
+                fill="none"
+                stroke="#A89CFF"
+                strokeWidth={0.032}
+                strokeDasharray="0.14 0.1"
+                opacity={0.95}
+              />
+              {[
+                [
+                  selectedBounds.x - selectedBounds.w / 2 - 0.1,
+                  -selectedBounds.y - selectedBounds.h / 2 - 0.1,
+                ],
+                [
+                  selectedBounds.x + selectedBounds.w / 2 + 0.1,
+                  -selectedBounds.y - selectedBounds.h / 2 - 0.1,
+                ],
+                [
+                  selectedBounds.x - selectedBounds.w / 2 - 0.1,
+                  -selectedBounds.y + selectedBounds.h / 2 + 0.1,
+                ],
+                [
+                  selectedBounds.x + selectedBounds.w / 2 + 0.1,
+                  -selectedBounds.y + selectedBounds.h / 2 + 0.1,
+                ],
+              ].map(([hx, hy], idx) => (
+                <circle
+                  key={`sel_corner_${idx}`}
+                  cx={hx}
+                  cy={hy}
+                  r={0.09}
+                  fill="#FFFFFF"
+                  stroke="#7C6CF2"
+                  strokeWidth={0.04}
+                />
+              ))}
+            </g>
+          )}
+
+          {/* Faulty Error Object Amber Highlight + '!' Badge (error.png) */}
+          {!compact &&
+            !overlayMode &&
+            errorObjectId &&
+            boundsMap.has(errorObjectId) && (() => {
+              const eb = boundsMap.get(errorObjectId)!;
+              const rx = eb.x - eb.w / 2 - 0.14;
+              const ry = -eb.y - eb.h / 2 - 0.14;
+              const rw = eb.w + 0.28;
+              const rh = eb.h + 0.28;
+              return (
+                <g pointerEvents="none">
+                  <rect
+                    x={rx}
+                    y={ry}
+                    width={rw}
+                    height={rh}
+                    rx={0.16}
+                    fill="rgba(244, 192, 78, 0.12)"
+                    stroke="#F4C04E"
+                    strokeWidth={0.042}
+                    strokeDasharray="0.16 0.1"
+                  />
+                  <circle
+                    cx={rx + rw}
+                    cy={ry}
+                    r={0.22}
+                    fill="#F4C04E"
+                    stroke="#0F172A"
+                    strokeWidth={0.04}
+                  />
+                  <text
+                    x={rx + rw}
+                    y={ry + 0.08}
+                    textAnchor="middle"
+                    fontSize={0.25}
+                    fontWeight="800"
+                    fill="#2B2540"
+                  >
+                    !
+                  </text>
+                </g>
+              );
+            })()}
+
           {/* Glowing Alignment Guide Lines during active drag */}
           {dragHud &&
             dragHud.guides.map((g, i) => {
-              const stroke = g.kind === "origin" ? "#F59E0B" : "#22D3EE";
+              const stroke = g.kind === "origin" ? "#F4C04E" : "#A89CFF";
               return g.axis === "x" ? (
                 <line
                   key={`guide_x_${i}`}
@@ -1963,6 +2147,9 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           <div className="absolute inset-0 pointer-events-none overflow-hidden">
             {document.objects.map((obj) => {
               if (isNonVisualObject(obj) || hiddenMorphIds.has(obj.id)) {
+                return null;
+              }
+              if (visibleIdSet && !visibleIdSet.has(obj.id)) {
                 return null;
               }
               if (obj.type === "math_tex") {
@@ -2071,22 +2258,22 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           }}
         >
           <div className="flex flex-col items-center gap-1">
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#090F1E]/95 border border-cyan-400/55 shadow-xl backdrop-blur-md text-[11px] font-mono text-cyan-200 whitespace-nowrap">
-              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ms-stage/95 border border-primary-ring/70 shadow-xl backdrop-blur-md text-[11px] font-mono text-white whitespace-nowrap">
+              <span className="w-1.5 h-1.5 rounded-full bg-primary animate-pulse" />
               <span className="font-semibold">{dragHud.primaryText}</span>
               {dragHud.subText && (
-                <span className="text-slate-400 font-sans text-[10px]">
+                <span className="text-white/65 font-sans text-[10px]">
                   · {dragHud.subText}
                 </span>
               )}
               {dragHud.altPressed && (
-                <span className="px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 font-sans text-[10px]">
+                <span className="px-1.5 py-0.2 rounded bg-sun/25 text-sun-50 font-sans text-[10px]">
                   {t("stageCanvasNoSnapHint")}
                 </span>
               )}
             </div>
             {dragHud.convertedHint && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/40 text-[10px] text-amber-200 shadow whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-full bg-sun-50 border border-sun/60 text-[10px] font-semibold text-sun-800 shadow whitespace-nowrap">
                 {t("stageCanvasConvertedHint")}
               </span>
             )}
@@ -2094,7 +2281,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
         </div>
       )}
 
-      {/* Layer 4: Floating Quick-Action Mini Toolbar (in outer full-width container so 9:16 never clips buttons) */}
+      {/* Layer 4: Concept A Solid Lavender Selection Pill + Light Quick-Action Mini Toolbar */}
       {toolbarPos && selectedObj && (
         <div
           className="absolute z-20 pointer-events-auto"
@@ -2107,32 +2294,29 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
           }}
           onPointerDown={(e) => e.stopPropagation()}
         >
-          <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-xl bg-[#0F172A]/95 border border-slate-400/25 shadow-2xl backdrop-blur-md text-[11px] whitespace-nowrap">
-            <span className="inline-flex items-center gap-1.5 px-1.5 text-slate-300 max-w-[110px]">
-              <span
-                className="w-2 h-2 rounded-full shrink-0"
-                style={{ backgroundColor: selectedObj.style.color || "#38BDF8" }}
-              />
-              <span className="truncate font-medium">{selectedObj.name}</span>
+          <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white/95 border border-ms-line shadow-ms-2 backdrop-blur-md text-[11.5px] whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary text-white max-w-[170px] font-bold">
+              <span className="truncate">
+                {selectedObj.name}
+                {selectionBadgeSuffix ? ` · ${selectionBadgeSuffix}` : ""}
+              </span>
             </span>
 
             {isSelectedTrackerLinked && (
-              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-violet-500/20 border border-violet-400/35 text-violet-200 text-[10px] font-medium">
-                <Zap className="w-2.5 h-2.5 text-violet-300" />
+              <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-primary-50 border border-primary-ring text-primary-700 text-[10.5px] font-semibold">
+                <Zap className="w-2.5 h-2.5 text-primary-600" />
                 {t("stageCanvasLinkedBadge")}
               </span>
             )}
-
-            <span className="w-px h-3.5 bg-slate-600/60" />
 
             {selectedObj.type === "math_tex" && (
               <button
                 type="button"
                 onClick={() => openDeriveWizard(selectedObj.id)}
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg font-medium bg-gradient-to-r from-sky-500/25 to-violet-500/25 hover:from-sky-500/35 hover:to-violet-500/35 text-sky-200 border border-sky-400/45 shadow-sm transition-all"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold bg-primary-50 hover:bg-primary text-primary-700 hover:text-white border border-primary-ring transition-all"
                 title={t("outlinerDeriveTooltip")}
               >
-                <Sparkles className="w-3 h-3 text-amber-300" />
+                <Sparkles className="w-3 h-3" />
                 {t("stageCanvasDerive")}
               </button>
             )}
@@ -2141,7 +2325,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
               <button
                 type="button"
                 onClick={handleCenterSelected}
-                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-slate-300 hover:text-sky-200 hover:bg-slate-700/70 transition-colors"
+                className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-ms-muted hover:text-primary-600 hover:bg-primary-25 transition-colors font-medium"
                 title={`${t("stageCanvasCenter")} (0, 0)`}
               >
                 <Crosshair className="w-3 h-3" />
@@ -2152,7 +2336,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
             <button
               type="button"
               onClick={handleDuplicateSelected}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition-colors"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-ms-muted hover:text-ms-ink hover:bg-ms-sunken transition-colors font-medium"
               title={t("outlinerDuplicateTooltip")}
             >
               <Copy className="w-3 h-3" />
@@ -2162,7 +2346,7 @@ export const SchematicOverlay: React.FC<SchematicOverlayProps> = ({
             <button
               type="button"
               onClick={handleDeleteSelected}
-              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-slate-400 hover:text-rose-300 hover:bg-rose-500/20 transition-colors"
+              className="inline-flex items-center justify-center w-6 h-6 rounded-full text-ms-muted hover:text-rose2-700 hover:bg-rose2-50 transition-colors"
               title={t("outlinerDeleteTooltip")}
             >
               <Trash2 className="w-3 h-3" />

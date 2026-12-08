@@ -10,7 +10,7 @@ import {
 } from "../../core";
 import { useI18n, type MessageKey } from "../../i18n";
 
-interface PlacementEditorProps {
+export interface PlacementEditorProps {
   placement: PlacementSpec | undefined;
   currentObjectId: string;
   allObjects: SceneObject[];
@@ -83,16 +83,16 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
   };
 
   return (
-    <div className="space-y-3 rounded-xl bg-[#131C31]/75 border border-slate-400/15 p-3">
+    <div className="space-y-3 rounded-ms-md bg-ms-surface-2 border-[1.5px] border-ms-line p-3">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-semibold text-slate-200">
+        <span className="text-xs font-bold text-ms-ink">
           {t("placementTitle")}
         </span>
         {current.mode === "coordinates" && (current.x !== 0 || current.y !== 0) && (
           <button
             type="button"
             onClick={() => onChange({ mode: "coordinates", x: 0, y: 0 })}
-            className="inline-flex items-center gap-1 text-[10px] text-slate-400 hover:text-sky-300 transition-colors"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-ms-muted hover:text-primary-600 transition-colors"
             title="(0, 0)"
           >
             <RotateCcw className="w-3 h-3" />
@@ -102,42 +102,42 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
       </div>
 
       {/* 3-mode Tabs */}
-      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-lg bg-[#0B1120] border border-slate-400/15">
+      <div className="grid grid-cols-3 gap-1 p-0.5 rounded-ms-sm bg-ms-sunken border border-ms-line">
         <button
           type="button"
           onClick={() => switchMode("coordinates")}
-          className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
             current.mode === "coordinates"
-              ? "bg-[#182235] text-sky-300 border border-sky-400/30"
-              : "text-slate-400 hover:text-slate-200 border border-transparent"
+              ? "bg-ms-surface text-primary-600 shadow-sm border border-primary-ring/60"
+              : "text-ms-muted hover:text-ms-ink border border-transparent"
           }`}
         >
-          <Compass className="w-3 h-3" />
-          {t("placementCoordsTab")}
+          <Compass className="w-3 h-3 shrink-0" />
+          <span className="truncate">{t("placementCoordsTab")}</span>
         </button>
         <button
           type="button"
           onClick={() => switchMode("edge")}
-          className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
             current.mode === "edge"
-              ? "bg-[#182235] text-sky-300 border border-sky-400/30"
-              : "text-slate-400 hover:text-slate-200 border border-transparent"
+              ? "bg-ms-surface text-primary-600 shadow-sm border border-primary-ring/60"
+              : "text-ms-muted hover:text-ms-ink border border-transparent"
           }`}
         >
-          <Grid3x3 className="w-3 h-3" />
-          {t("placementEdgeTab")}
+          <Grid3x3 className="w-3 h-3 shrink-0" />
+          <span className="truncate">{t("placementEdgeTab")}</span>
         </button>
         <button
           type="button"
           onClick={() => switchMode("next_to")}
-          className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-md text-[11px] font-medium transition-colors ${
+          className={`inline-flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-semibold transition-all ${
             current.mode === "next_to"
-              ? "bg-[#182235] text-sky-300 border border-sky-400/30"
-              : "text-slate-400 hover:text-slate-200 border border-transparent"
+              ? "bg-ms-surface text-primary-600 shadow-sm border border-primary-ring/60"
+              : "text-ms-muted hover:text-ms-ink border border-transparent"
           }`}
         >
-          <Link2 className="w-3 h-3" />
-          {t("placementNextToTab")}
+          <Link2 className="w-3 h-3 shrink-0" />
+          <span className="truncate">{t("placementNextToTab")}</span>
         </button>
       </div>
 
@@ -145,9 +145,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
       {current.mode === "coordinates" && (
         <div className="space-y-2.5">
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">{t("placementXLabel")}</span>
-              <span className="font-mono text-sky-300">{current.x.toFixed(1)}</span>
+            <div className="flex items-center justify-between text-[11.5px]">
+              <span className="text-ms-muted font-medium">{t("placementXLabel")}</span>
+              <span className="font-mono font-semibold tabular-nums text-primary-600">
+                {current.x.toFixed(1)}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -163,7 +165,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                     y: current.y,
                   })
                 }
-                className="flex-1 studio-slider"
+                className="flex-1 ms-slider"
               />
               <input
                 type="number"
@@ -176,15 +178,17 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                     y: current.y,
                   })
                 }
-                className="w-14 text-right rounded-md bg-[#0B1120] border border-slate-400/20 px-1.5 py-0.5 text-xs font-mono text-slate-100 outline-none focus:border-sky-400"
+                className="w-14 text-right rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line px-1.5 py-0.5 text-xs font-mono tabular-nums text-ms-ink outline-none focus:border-primary"
               />
             </div>
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">{t("placementYLabel")}</span>
-              <span className="font-mono text-sky-300">{current.y.toFixed(1)}</span>
+            <div className="flex items-center justify-between text-[11.5px]">
+              <span className="text-ms-muted font-medium">{t("placementYLabel")}</span>
+              <span className="font-mono font-semibold tabular-nums text-primary-600">
+                {current.y.toFixed(1)}
+              </span>
             </div>
             <div className="flex items-center gap-2">
               <input
@@ -200,7 +204,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                     y: Number(e.target.value),
                   })
                 }
-                className="flex-1 studio-slider"
+                className="flex-1 ms-slider"
               />
               <input
                 type="number"
@@ -213,11 +217,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                     y: Number(e.target.value) || 0,
                   })
                 }
-                className="w-14 text-right rounded-md bg-[#0B1120] border border-slate-400/20 px-1.5 py-0.5 text-xs font-mono text-slate-100 outline-none focus:border-sky-400"
+                className="w-14 text-right rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line px-1.5 py-0.5 text-xs font-mono tabular-nums text-ms-ink outline-none focus:border-primary"
               />
             </div>
           </div>
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[11px] text-ms-faint">
             {t("placementBoundsHint", {
               aspect: aspectRatio,
               halfW: bounds.halfW.toFixed(2),
@@ -249,12 +253,12 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                       });
                     }
                   }}
-                  className={`py-2 rounded-lg text-[11px] font-medium border transition-colors ${
+                  className={`py-1.5 rounded-ms-sm text-[11px] font-semibold border transition-colors ${
                     isActive
-                      ? "bg-sky-500/25 border-sky-400/60 text-sky-100 shadow-sm"
+                      ? "bg-primary-50 border-primary text-primary-700 shadow-sm"
                       : isCenter
-                      ? "bg-[#0B1120]/60 border-dashed border-slate-600/70 text-slate-400 hover:text-slate-200"
-                      : "bg-[#0B1120] border-slate-400/15 text-slate-300 hover:bg-[#182235]"
+                      ? "bg-ms-sunken border-dashed border-ms-line-strong text-ms-muted hover:text-ms-ink"
+                      : "bg-ms-surface border-ms-line text-ms-ink hover:bg-primary-25 hover:border-primary-ring"
                   }`}
                 >
                   {t(cell.labelKey)}
@@ -264,9 +268,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">{t("placementBuffLabel")}</span>
-              <span className="font-mono text-sky-300">{current.buff.toFixed(2)}</span>
+            <div className="flex items-center justify-between text-[11.5px]">
+              <span className="text-ms-muted font-medium">{t("placementBuffLabel")}</span>
+              <span className="font-mono font-semibold tabular-nums text-primary-600">
+                {current.buff.toFixed(2)}
+              </span>
             </div>
             <input
               type="range"
@@ -281,7 +287,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                   buff: Number(e.target.value),
                 })
               }
-              className="w-full studio-slider"
+              className="w-full ms-slider"
             />
           </div>
         </div>
@@ -291,7 +297,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
       {current.mode === "next_to" && (
         <div className="space-y-2.5">
           <div className="space-y-1">
-            <label className="text-[11px] text-slate-400 block">
+            <label className="text-[11.5px] font-medium text-ms-muted block">
               {t("placementRefTargetLabel")}
             </label>
             <select
@@ -304,11 +310,13 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                   buff: current.buff,
                 })
               }
-              className="w-full rounded-lg bg-[#0B1120] border border-slate-400/20 focus:border-sky-400/60 px-2.5 py-1.5 text-xs text-slate-100 outline-none"
+              className="w-full rounded-ms-sm bg-ms-sunken border-[1.5px] border-ms-line focus:border-primary focus:bg-ms-surface px-2.5 py-1.5 text-xs text-ms-ink outline-none"
             >
-              <option value="">{t("placementRefTargetPlaceholder")}</option>
+              <option value="" className="bg-white text-ms-muted">
+                {t("placementRefTargetPlaceholder")}
+              </option>
               {otherObjects.map((obj) => (
-                <option key={obj.id} value={obj.id} className="bg-[#131C31]">
+                <option key={obj.id} value={obj.id} className="bg-white text-ms-ink">
                   {obj.name} ({obj.varName})
                 </option>
               ))}
@@ -316,7 +324,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           </div>
 
           <div className="space-y-1">
-            <label className="text-[11px] text-slate-400 block">
+            <label className="text-[11.5px] font-medium text-ms-muted block">
               {t("placementRefDirLabel")}
             </label>
             <div className="grid grid-cols-2 gap-1.5">
@@ -332,10 +340,10 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                       buff: current.buff,
                     })
                   }
-                  className={`py-1.5 rounded-lg text-[11px] font-medium border transition-colors ${
+                  className={`py-1.5 rounded-ms-sm text-[11px] font-semibold border transition-colors ${
                     current.direction === dir.value
-                      ? "bg-sky-500/20 border-sky-400/50 text-sky-200"
-                      : "bg-[#0B1120] border-slate-400/15 text-slate-300 hover:bg-[#182235]"
+                      ? "bg-primary-50 border-primary text-primary-700"
+                      : "bg-ms-surface border-ms-line text-ms-ink hover:bg-primary-25"
                   }`}
                 >
                   {t(dir.labelKey)}
@@ -345,9 +353,11 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
           </div>
 
           <div className="space-y-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">{t("placementSpacingLabel")}</span>
-              <span className="font-mono text-sky-300">{current.buff.toFixed(2)}</span>
+            <div className="flex items-center justify-between text-[11.5px]">
+              <span className="text-ms-muted font-medium">{t("placementSpacingLabel")}</span>
+              <span className="font-mono font-semibold tabular-nums text-primary-600">
+                {current.buff.toFixed(2)}
+              </span>
             </div>
             <input
               type="range"
@@ -363,7 +373,7 @@ export const PlacementEditor: React.FC<PlacementEditorProps> = ({
                   buff: Number(e.target.value),
                 })
               }
-              className="w-full studio-slider"
+              className="w-full ms-slider"
             />
           </div>
         </div>

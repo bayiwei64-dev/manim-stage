@@ -3,10 +3,11 @@ import { AlertCircle, CheckCircle2 } from "lucide-react";
 import { sanitizeMathExpression } from "../../core";
 import { useI18n } from "../../i18n";
 
-interface ExpressionFieldProps {
+export interface ExpressionFieldProps {
   value: string;
   onChange: (value: string) => void;
   presets?: string[];
+  hasError?: boolean;
 }
 
 const DEFAULT_PRESET_EXPRESSIONS = [
@@ -22,16 +23,19 @@ export const ExpressionField: React.FC<ExpressionFieldProps> = ({
   value,
   onChange,
   presets,
+  hasError = false,
 }) => {
   const { lang, t } = useI18n();
   const check = useMemo(() => sanitizeMathExpression(value, lang), [value, lang]);
   const chips =
     presets && presets.length > 0 ? presets : DEFAULT_PRESET_EXPRESSIONS;
 
+  const isInvalid = !check.ok || hasError;
+
   return (
     <div className="space-y-2">
       <div className="relative">
-        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono text-sky-400 select-none">
+        <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[11px] font-mono font-semibold text-primary-600 select-none">
           f(x) =
         </span>
         <input
@@ -40,45 +44,48 @@ export const ExpressionField: React.FC<ExpressionFieldProps> = ({
           onChange={(e) => onChange(e.target.value)}
           spellCheck={false}
           placeholder={t("exprPlaceholder")}
-          className={`w-full rounded-lg bg-[#0B1120] border pl-14 pr-3 py-1.5 text-xs font-mono text-slate-100 outline-none transition-colors ${
-            check.ok
-              ? "border-slate-400/20 focus:border-sky-400/60"
-              : "border-rose-500/50 focus:border-rose-400"
+          className={`w-full rounded-ms-sm border-[1.5px] pl-14 pr-3 py-1.5 text-xs font-mono text-ms-ink outline-none transition-colors ${
+            isInvalid
+              ? "bg-rose2-50/40 border-rose2 focus:border-rose2-700"
+              : "bg-ms-sunken border-ms-line focus:border-primary focus:bg-ms-surface"
           }`}
         />
       </div>
 
       {/* Live validation feedback */}
       {check.ok ? (
-        <div className="flex items-center gap-1.5 text-[11px] text-emerald-300/90 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-2.5 py-1.5">
-          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+        <div className="flex items-center gap-1.5 text-[11px] text-mint-700 bg-mint-50 border border-mint/25 rounded-ms-sm px-2.5 py-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-mint-700" />
           <span className="truncate font-mono">
             {t("exprSafePrefix")} {check.pythonExpr}
           </span>
         </div>
       ) : (
-        <div className="flex items-start gap-1.5 text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/25 rounded-lg px-2.5 py-1.5">
-          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+        <div className="flex items-start gap-1.5 text-[11px] text-rose2-700 bg-rose2-50 border border-rose2/30 rounded-ms-sm px-2.5 py-1.5">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose2-700" />
           <span className="leading-relaxed">{check.error}</span>
         </div>
       )}
 
       {/* Quick preset chips */}
       <div className="flex flex-wrap gap-1">
-        {chips.map((expr) => (
-          <button
-            key={expr}
-            type="button"
-            onClick={() => onChange(expr)}
-            className={`px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors ${
-              value.trim() === expr
-                ? "bg-sky-500/20 text-sky-200 border-sky-400/40"
-                : "bg-[#182235] hover:bg-[#1E2A42] text-slate-300 border-slate-400/15"
-            }`}
-          >
-            {expr}
-          </button>
-        ))}
+        {chips.map((expr) => {
+          const active = value.trim() === expr;
+          return (
+            <button
+              key={expr}
+              type="button"
+              onClick={() => onChange(expr)}
+              className={`px-2 py-0.5 rounded-md text-[11px] font-mono border transition-colors ${
+                active
+                  ? "bg-primary-50 text-primary-700 border-primary-ring font-semibold"
+                  : "bg-ms-sunken hover:bg-primary-25 text-ms-muted hover:text-primary-600 border-ms-line"
+              }`}
+            >
+              {expr}
+            </button>
+          );
+        })}
       </div>
     </div>
   );

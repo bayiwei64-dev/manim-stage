@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Camera,
+  Check,
   Download,
   Film,
-  Gauge,
   Image as ImageIcon,
   Maximize,
   Minimize,
@@ -15,10 +15,11 @@ import {
 } from "lucide-react";
 import {
   computeTimelineSchedule,
-  getFrameBounds,
   type AspectRatio,
+  type RenderQuality,
   type TimelineStep,
 } from "../../core";
+import { aspectRatioToNumber, useAspectFit } from "../../hooks/useAspectFit";
 import { useI18n } from "../../i18n";
 import { triggerMediaDownload, type OutputFormat } from "../../services/api";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
@@ -30,9 +31,13 @@ export interface VideoPlayerProps {
   aspectRatio: AspectRatio;
   outputFormat?: OutputFormat;
   transparent?: boolean;
+  /** Optional rendered quality badge shown top-left on video (`done.png`) */
+  qualityBadge?: RenderQuality | null;
   /** Optional non-interactive overlay (e.g. SchematicOverlay in overlayMode) */
   overlay?: React.ReactNode;
-  /** Compact transport bar styling (e.g. inside 50/50 split view) */
+  /** Fill parent stage bezel directly (used inside Concept A CenterStage) */
+  fillContainer?: boolean;
+  /** Compact transport bar styling */
   compact?: boolean;
 }
 
@@ -45,7 +50,17 @@ function formatStudioTime(seconds: number): string {
   const secs = safe % 60;
   const wholeSecs = Math.floor(secs);
   const tenths = Math.floor((secs - wholeSecs) * 10);
-  return `${String(mins).padStart(2, "0")}:${String(wholeSecs).padStart(2, "0")}.${tenths}`;
+  return `${String(mins).padStart(2, "0")}:${String(wholeSecs).padStart(
+    2,
+    "0"
+  )}.${tenths}`;
+}
+
+function qualityShortText(q: RenderQuality | null | undefined): string {
+  if (q === "hd1080") return "1080p";
+  if (q === "hd720") return "720p";
+  if (q === "draft") return "360p";
+  return "480p";
 }
 
 function isInteractiveControlTarget(target: EventTarget | null): boolean {
@@ -72,7 +87,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   aspectRatio,
   outputFormat,
   transparent = false,
+  qualityBadge,
   overlay,
+  fillContainer = false,
   compact = false,
 }) => {
   const { lang, t } = useI18n();
@@ -93,21 +110,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const setPlaybackTime = useWorkbenchStore((s) => s.setPlaybackTime);
   const seekRequest = useWorkbenchStore((s) => s.seekRequest);
+  const playRequest = useWorkbenchStore((s) => s.playRequest);
   const showToast = useWorkbenchStore((s) => s.showToast);
 
   const schedule = useMemo(() => computeTimelineSchedule(timeline), [timeline]);
-  const frame = getFrameBounds(aspectRatio);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const stageAreaRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const scrubberRef = useRef<HTMLDivElement | null>(null);
   const speedMenuRef = useRef<HTMLDivElement | null>(null);
 
-  const [stageAreaSize, setStageAreaSize] = useState<{ w: number; h: number }>({
-    w: 0,
-    h: 0,
+  const { containerRef: stageAreaRef, fittedStyle } = useAspectFit({
+    aspectRatio: aspectRatioToNumber(aspectRatio),
   });
+
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -124,41 +140,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
   const isScrubbingRef = useRef(false);
   const pendingSeekRef = useRef<number | null>(null);
   const lastSeekNonceRef = useRef<number | null>(null);
-
-  // Measure available viewport so aspect frame fits cleanly on 16:9, 9:16, 1:1
-  useEffect(() => {
-    const el = stageAreaRef.current;
-    if (!el) return;
-    const update = () => {
-      const rect = el.getBoundingClientRect();
-      setStageAreaSize((prev) =>
-        Math.abs(prev.w - rect.width) > 0.5 || Math.abs(prev.h - rect.height) > 0.5
-          ? { w: rect.width, h: rect.height }
-          : prev
-      );
-    };
-    update();
-    const ro = new ResizeObserver(update);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  const fittedFrameStyle = useMemo<React.CSSProperties>(() => {
-    const targetRatio = frame.width / frame.height;
-    if (stageAreaSize.w <= 0 || stageAreaSize.h <= 0) {
-      return { width: "100%", height: "100%" };
-    }
-    const containerRatio = stageAreaSize.w / stageAreaSize.h;
-    const w =
-      containerRatio > targetRatio
-        ? stageAreaSize.h * targetRatio
-        : stageAreaSize.w;
-    const h =
-      containerRatio > targetRatio
-        ? stageAreaSize.h
-        : stageAreaSize.w / targetRatio;
-    return { width: `${w}px`, height: `${h}px` };
-  }, [stageAreaSize.w, stageAreaSize.h, frame.width, frame.height]);
+  const lastPlayNonceRef = useRef<number | null>(playRequest?.nonce ?? null);
 
   // Reset playback state when media src changes
   useEffect(() => {
@@ -174,11 +156,22 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (!vid) return;
     vid.playbackRate = playbackRate;
     vid.loop = loop;
-    void vid.play().catch(() => {
-      // Autoplay may be blocked by browser policies; user can press Play or Space
-    });
+    void vid.play().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [src, isImagePreview]);
+
+  // Listen to external playRequest (from PlayerBar ▶ or Storyboard Play All)
+  useEffect(() => {
+    if (!playRequest || playRequest.nonce === lastPlayNonceRef.current) return;
+    lastPlayNonceRef.current = playRequest.nonce;
+    if (isImagePreview) return;
+    const vid = videoRef.current;
+    if (!vid) return;
+    if (vid.ended) {
+      vid.currentTime = 0;
+    }
+    void vid.play().catch(() => {});
+  }, [playRequest, isImagePreview]);
 
   useEffect(() => {
     const vid = videoRef.current;
@@ -318,12 +311,12 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           kind: stepObj?.kind ?? "play",
           label:
             stepObj?.label ??
-            (lang === "en" ? `Step ${idx + 1}` : `步骤 ${idx + 1}`),
+            t("storyboardShotN", { n: idx + 1 }),
           pct: Math.min(100, Math.max(0, (s.startTime / denom) * 100)),
         };
       })
       .filter((m) => !m.disabled && m.duration > 0);
-  }, [schedule, timeline, duration, lang]);
+  }, [schedule, timeline, duration, t]);
 
   const seekToClientX = useCallback(
     (clientX: number) => {
@@ -355,7 +348,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
     if (bar) {
       const rect = bar.getBoundingClientRect();
       if (rect.width > 0) {
-        const frac = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+        const frac = Math.min(
+          1,
+          Math.max(0, (e.clientX - rect.left) / rect.width)
+        );
         const hoverT = frac * effectiveDuration;
         const hitStep = stepMarkers.find(
           (m) => hoverT >= m.startTime && hoverT <= m.endTime
@@ -453,162 +449,147 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const showCheckerboard = transparent;
 
-  return (
+  const viewportContent = (
     <div
-      ref={rootRef}
-      className="w-full h-full flex flex-col items-center justify-between gap-2.5 overflow-hidden bg-[#070B14] rounded-2xl border border-slate-400/20 p-2.5 shadow-2xl"
+      className={`relative w-full h-full flex items-center justify-center overflow-hidden ${
+        showCheckerboard ? "bg-checkerboard" : "bg-ms-stage"
+      }`}
     >
-      {/* Fitted Aspect-Ratio Media Viewport */}
-      <div
-        ref={stageAreaRef}
-        className="flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden relative"
-      >
-        <div
-          style={fittedFrameStyle}
-          className={`relative rounded-xl overflow-hidden border border-slate-400/15 shadow-inner flex items-center justify-center ${
-            showCheckerboard ? "bg-checkerboard" : "bg-black"
-          }`}
-        >
-          {isImagePreview ? (
-            <>
-              <img
-                key={src}
-                src={src}
-                alt={`${sceneClassName} ${mediaKind.toUpperCase()}`}
-                className={`w-full h-full object-contain ${
-                  showCheckerboard ? "bg-transparent" : "bg-black"
-                }`}
-              />
-              {isGif && (
-                <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F172A]/90 border border-emerald-400/40 text-[11px] font-medium text-emerald-200 backdrop-blur-md shadow pointer-events-none">
-                  <ImageIcon className="w-3.5 h-3.5 text-emerald-400" />
-                  {transparent ? t("stageTransparentGifBadge") : t("stageGifBadge")}
-                </span>
-              )}
-            </>
-          ) : (
-            <>
-              <video
-                key={src}
-                ref={videoRef}
-                src={src}
-                playsInline
-                loop={loop}
-                crossOrigin="anonymous"
-                onClick={togglePlay}
-                onLoadedMetadata={(e) => {
-                  const vid = e.currentTarget;
-                  const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
-                  setDuration(dur);
-                  vid.playbackRate = playbackRate;
-                  if (pendingSeekRef.current !== null && dur > 0) {
-                    const target = Math.max(0, Math.min(dur, pendingSeekRef.current));
-                    vid.currentTime = target;
-                    setCurrentTime(target);
-                    setPlaybackTime(target);
-                    pendingSeekRef.current = null;
-                  }
-                }}
-                onPlay={() => setIsPlaying(true)}
-                onPause={() => {
-                  setIsPlaying(false);
-                  if (videoRef.current) {
-                    setCurrentTime(videoRef.current.currentTime);
-                    setPlaybackTime(videoRef.current.currentTime);
-                  }
-                }}
-                onEnded={() => {
-                  setIsPlaying(false);
-                  if (videoRef.current) {
-                    setCurrentTime(videoRef.current.currentTime);
-                    setPlaybackTime(videoRef.current.currentTime);
-                  }
-                }}
-                onTimeUpdate={(e) => {
-                  if (!isScrubbingRef.current) {
-                    const cur = e.currentTarget.currentTime;
-                    setCurrentTime(cur);
-                    setPlaybackTime(cur);
-                  }
-                }}
-                onSeeked={(e) => {
-                  const cur = e.currentTarget.currentTime;
-                  setCurrentTime(cur);
-                  setPlaybackTime(cur);
-                }}
-                className={`w-full h-full object-contain cursor-pointer ${
-                  showCheckerboard ? "bg-transparent" : "bg-black"
-                }`}
-              />
-              {isWebm && (
-                <span className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0F172A]/90 border border-cyan-400/40 text-[11px] font-medium text-cyan-200 backdrop-blur-md shadow pointer-events-none">
-                  <Film className="w-3.5 h-3.5 text-cyan-400" />
-                  {transparent ? t("stageTransparentWebmBadge") : "WebM"}
-                </span>
-              )}
-            </>
-          )}
+      {/* Top-Left Quality / Format Status Pill (`done.png`) */}
+      <div className="absolute top-3 left-3 z-20 pointer-events-none flex items-center gap-1.5">
+        {isImagePreview ? (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ms-stage/85 border border-mint/45 text-[11.5px] font-semibold text-mint-50 backdrop-blur-md shadow">
+            <ImageIcon className="w-3.5 h-3.5 text-mint" />
+            {isPng
+              ? t("stageStillPngBadge")
+              : transparent
+              ? t("stageTransparentGifBadge")
+              : t("stageGifBadge")}
+          </span>
+        ) : isWebm ? (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ms-stage/85 border border-sky2/45 text-[11.5px] font-semibold text-sky2-50 backdrop-blur-md shadow">
+            <Film className="w-3.5 h-3.5 text-sky2" />
+            {transparent ? t("stageTransparentWebmBadge") : "WebM"}
+          </span>
+        ) : qualityBadge ? (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-ms-stage/85 border border-mint/40 text-[11.5px] font-semibold text-mint-50 backdrop-blur-md shadow">
+            <Check className="w-3.5 h-3.5 text-mint" />
+            {lang === "en" ? "Ready" : "已生成"} · {qualityShortText(qualityBadge)}
+          </span>
+        ) : null}
 
-          {/* Optional translucent schematic overlay aligned 1:1 over media */}
-          {overlay && (
-            <div className="absolute inset-0 pointer-events-none z-10">
-              {overlay}
-            </div>
-          )}
-        </div>
+        {transparent && (
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-ms-stage/85 border border-white/25 font-mono text-[10.5px] font-semibold text-white/90 backdrop-blur-md">
+            Alpha
+          </span>
+        )}
       </div>
 
-      {/* Pro Studio Transport Controls Bar */}
+      {/* Media Element */}
       {isImagePreview ? (
-        <div className="w-full shrink-0 px-3 py-2 rounded-xl bg-[#0F172A]/95 border border-slate-400/15 flex items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-2 text-slate-300">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-400/30 font-medium text-[11px]">
-              <ImageIcon className="w-3 h-3 text-emerald-400" />
-              {isPng
-                ? t("stageStillPngBadge")
-                : transparent
-                ? t("stageTransparentGifBadge")
-                : t("stageGifBadge")}
-            </span>
-            {transparent && (
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-200 border border-cyan-400/35 font-mono text-[10px] font-medium">
-                Alpha
-              </span>
+        <img
+          key={src}
+          src={src}
+          alt={`${sceneClassName} ${mediaKind.toUpperCase()}`}
+          className={`w-full h-full object-contain ${
+            showCheckerboard ? "bg-transparent" : "bg-black"
+          }`}
+        />
+      ) : (
+        <video
+          key={src}
+          ref={videoRef}
+          src={src}
+          playsInline
+          loop={loop}
+          crossOrigin="anonymous"
+          onClick={togglePlay}
+          onLoadedMetadata={(e) => {
+            const vid = e.currentTarget;
+            const dur = Number.isFinite(vid.duration) ? vid.duration : 0;
+            setDuration(dur);
+            vid.playbackRate = playbackRate;
+            if (pendingSeekRef.current !== null && dur > 0) {
+              const target = Math.max(0, Math.min(dur, pendingSeekRef.current));
+              vid.currentTime = target;
+              setCurrentTime(target);
+              setPlaybackTime(target);
+              pendingSeekRef.current = null;
+            }
+          }}
+          onPlay={() => setIsPlaying(true)}
+          onPause={() => {
+            setIsPlaying(false);
+            if (videoRef.current) {
+              setCurrentTime(videoRef.current.currentTime);
+              setPlaybackTime(videoRef.current.currentTime);
+            }
+          }}
+          onEnded={() => {
+            setIsPlaying(false);
+            if (videoRef.current) {
+              setCurrentTime(videoRef.current.currentTime);
+              setPlaybackTime(videoRef.current.currentTime);
+            }
+          }}
+          onTimeUpdate={(e) => {
+            if (!isScrubbingRef.current) {
+              const cur = e.currentTarget.currentTime;
+              setCurrentTime(cur);
+              setPlaybackTime(cur);
+            }
+          }}
+          onSeeked={(e) => {
+            const cur = e.currentTarget.currentTime;
+            setCurrentTime(cur);
+            setPlaybackTime(cur);
+          }}
+          className={`w-full h-full object-contain cursor-pointer ${
+            showCheckerboard ? "bg-transparent" : "bg-black"
+          }`}
+        />
+      )}
+
+      {/* Optional translucent schematic overlay aligned 1:1 over media */}
+      {overlay && (
+        <div className="absolute inset-0 pointer-events-none z-10">{overlay}</div>
+      )}
+
+      {/* Bottom Dark Frosted Overlay Transport Bar (`done.png`) */}
+      {isImagePreview ? (
+        <div className="absolute bottom-3 right-3 z-20 flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={handleDownloadCurrentMedia}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ms-stage/85 hover:bg-ms-stage text-white border border-white/20 text-[11.5px] font-semibold backdrop-blur-md shadow transition-colors"
+          >
+            <Download className="w-3.5 h-3.5" />
+            {t("videoDownloadMedia")} .{mediaKind.toUpperCase()}
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleToggleFullscreen()}
+            aria-label={t("videoFullscreen")}
+            title={t("videoFullscreen")}
+            className="w-8 h-8 rounded-full bg-ms-stage/85 hover:bg-ms-stage text-white/90 hover:text-white border border-white/20 flex items-center justify-center backdrop-blur-md shadow transition-colors"
+          >
+            {isFullscreen ? (
+              <Minimize className="w-3.5 h-3.5" />
+            ) : (
+              <Maximize className="w-3.5 h-3.5" />
             )}
-            <span className="text-slate-400 text-[11px] font-mono">
-              {aspectRatio}
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleDownloadCurrentMedia}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-400/35 text-[11px] font-medium transition-colors"
-            >
-              <Download className="w-3.5 h-3.5" />
-              {t("videoDownloadMedia")} .{mediaKind.toUpperCase()}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleToggleFullscreen()}
-              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition-colors"
-              title={t("videoFullscreen")}
-            >
-              {isFullscreen ? (
-                <Minimize className="w-3.5 h-3.5" />
-              ) : (
-                <Maximize className="w-3.5 h-3.5" />
-              )}
-            </button>
-          </div>
+          </button>
         </div>
       ) : (
-        <div className="w-full shrink-0 px-3 py-2 rounded-xl bg-[#0F172A]/95 border border-slate-400/15 flex flex-col gap-2">
-          {/* Interactive Scrubber with Timeline Step Boundary Markers */}
-          <div className="relative pt-1 pb-0.5">
+        <div
+          className="absolute inset-x-0 bottom-0 z-20 bg-gradient-to-t from-black/85 via-black/45 to-transparent pt-7 pb-2.5 px-3.5 flex flex-col gap-1.5"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Scrubber with lavender progress fill & step markers */}
+          <div className="relative">
             {scrubHover && (
               <div
-                className="absolute -top-6 z-20 pointer-events-none px-2 py-0.5 rounded-md bg-[#090F1E]/95 border border-sky-400/40 text-[10px] font-mono text-sky-200 shadow-lg whitespace-nowrap"
+                className="absolute -top-7 z-30 pointer-events-none px-2 py-0.5 rounded-md bg-ms-stage/95 border border-primary-ring/50 text-[10.5px] font-mono text-white shadow-lg whitespace-nowrap"
                 style={{
                   left: `${Math.min(92, Math.max(8, scrubHover.pct))}%`,
                   transform: "translateX(-50%)",
@@ -616,7 +597,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               >
                 {formatStudioTime(scrubHover.time)}
                 {scrubHover.stepLabel && (
-                  <span className="text-slate-400 font-sans ml-1">
+                  <span className="text-white/70 font-sans ml-1">
                     · {scrubHover.stepLabel}
                   </span>
                 )}
@@ -631,9 +612,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               onPointerLeave={() => setScrubHover(null)}
               className="group relative h-4 flex items-center cursor-pointer touch-none"
             >
-              <div className="w-full h-1.5 rounded-full bg-slate-800/95 relative overflow-visible">
+              <div className="w-full h-1.5 rounded-full bg-white/25 relative overflow-visible">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-400 to-sky-300"
+                  className="h-full rounded-full bg-primary"
                   style={{ width: `${progressPct}%` }}
                 />
 
@@ -644,7 +625,7 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                       style={{ left: `${m.pct}%` }}
                       title={`#${m.index + 1} ${m.label} (${m.startTime.toFixed(1)}s–${m.endTime.toFixed(1)}s)`}
                       className={`absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-[2px] h-2.5 rounded-full pointer-events-none ${
-                        m.kind === "wait" ? "bg-amber-400/80" : "bg-slate-300/65"
+                        m.kind === "wait" ? "bg-sun/90" : "bg-white/60"
                       }`}
                     />
                   ) : null
@@ -652,34 +633,36 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
 
                 <div
                   style={{ left: `${progressPct}%` }}
-                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3 h-3 rounded-full bg-cyan-300 border-2 border-[#0F172A] shadow-[0_0_8px_rgba(34,211,238,0.8)] group-hover:scale-125 transition-transform pointer-events-none"
+                  className="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-primary shadow-[0_0_8px_rgba(124,108,242,0.8)] group-hover:scale-125 transition-transform pointer-events-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* Transport Controls Row */}
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            {/* Left: Play/Pause, Frame Step, Time Readout */}
-            <div className="flex items-center gap-1.5">
+          {/* Controls Row (`done.png`) */}
+          <div className="flex items-center justify-between gap-2">
+            {/* Left: Play/Pause, Frame Step, Time */}
+            <div className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={togglePlay}
+                aria-label={isPlaying ? t("videoPause") : t("videoPlay")}
                 title={isPlaying ? t("videoPause") : t("videoPlay")}
-                className="w-7 h-7 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/35 text-sky-200 flex items-center justify-center transition-colors shrink-0"
+                className="w-7 h-7 rounded-lg text-white hover:bg-white/15 flex items-center justify-center transition-colors"
               >
                 {isPlaying ? (
-                  <Pause className="w-3.5 h-3.5 fill-current" />
+                  <Pause className="w-4 h-4 fill-current" />
                 ) : (
-                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
                 )}
               </button>
 
               <button
                 type="button"
                 onClick={() => stepFrame(-FRAME_STEP_SEC)}
+                aria-label={t("videoPrevFrame")}
                 title={`${t("videoPrevFrame")} (-1/15s)`}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition-colors"
+                className="w-7 h-7 rounded-lg text-white/80 hover:text-white hover:bg-white/15 flex items-center justify-center transition-colors"
               >
                 <StepBack className="w-3.5 h-3.5" />
               </button>
@@ -687,35 +670,37 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <button
                 type="button"
                 onClick={() => stepFrame(FRAME_STEP_SEC)}
+                aria-label={t("videoNextFrame")}
                 title={`${t("videoNextFrame")} (+1/15s)`}
-                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-slate-700/70 transition-colors"
+                className="w-7 h-7 rounded-lg text-white/80 hover:text-white hover:bg-white/15 flex items-center justify-center transition-colors"
               >
                 <StepForward className="w-3.5 h-3.5" />
               </button>
 
-              <span className="ml-1 font-mono text-[11px] text-slate-200 tabular-nums whitespace-nowrap">
-                <span>{formatStudioTime(currentTime)}</span>
-                <span className="text-slate-500 mx-1">/</span>
-                <span className="text-slate-400">
-                  {formatStudioTime(duration > 0 ? duration : schedule.totalDuration)}
+              <span className="ml-1.5 font-mono text-[12px] text-white tabular-nums whitespace-nowrap">
+                <span className="font-bold">{formatStudioTime(currentTime)}</span>
+                <span className="text-white/45 mx-1">/</span>
+                <span className="text-white/70">
+                  {formatStudioTime(
+                    duration > 0 ? duration : schedule.totalDuration
+                  )}
                 </span>
               </span>
             </div>
 
-            {/* Right: Speed Pill, Loop, Snapshot PNG, Download (WebM), Fullscreen */}
-            <div className="flex items-center gap-1.5">
+            {/* Right: Speed Pill, Loop, Snapshot PNG, Download WebM, Fullscreen */}
+            <div className="flex items-center gap-1">
               <div ref={speedMenuRef} className="relative">
                 <button
                   type="button"
                   onClick={() => setSpeedMenuOpen((v) => !v)}
                   title={t("videoSpeed")}
-                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#131C31] hover:bg-[#182235] border border-slate-400/20 text-[11px] font-mono text-slate-200 transition-colors"
+                  className="h-7 px-2 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11.5px] font-mono font-semibold transition-colors"
                 >
-                  <Gauge className="w-3 h-3 text-sky-400" />
-                  <span>{playbackRate}×</span>
+                  {playbackRate}×
                 </button>
                 {speedMenuOpen && (
-                  <div className="absolute bottom-full right-0 mb-1.5 py-1 rounded-xl bg-[#131C31] border border-slate-400/25 shadow-2xl z-30 min-w-[72px]">
+                  <div className="absolute bottom-full right-0 mb-2 py-1 rounded-ms-sm bg-ms-stage/95 border border-white/15 shadow-2xl z-30 min-w-[82px] backdrop-blur-md">
                     {SPEED_OPTIONS.map((spd) => (
                       <button
                         key={spd}
@@ -724,10 +709,10 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
                           setPlaybackRate(spd);
                           setSpeedMenuOpen(false);
                         }}
-                        className={`w-full px-3 py-1 text-left font-mono text-[11px] transition-colors ${
+                        className={`w-full px-3 py-1 text-left font-mono text-[11.5px] transition-colors ${
                           playbackRate === spd
-                            ? "bg-sky-500/20 text-sky-300 font-semibold"
-                            : "text-slate-300 hover:bg-slate-700/60 hover:text-white"
+                            ? "bg-primary/35 text-white font-bold"
+                            : "text-white/75 hover:bg-white/10 hover:text-white"
                         }`}
                       >
                         {spd}×
@@ -740,11 +725,13 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <button
                 type="button"
                 onClick={() => setLoop((v) => !v)}
+                aria-label={t("videoLoop")}
+                aria-pressed={loop}
                 title={t("videoLoop")}
-                className={`p-1.5 rounded-lg border transition-colors ${
+                className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
                   loop
-                    ? "bg-sky-500/15 text-sky-300 border-sky-400/35"
-                    : "bg-[#131C31] text-slate-400 border-slate-400/15 hover:text-slate-200"
+                    ? "bg-primary/35 text-white"
+                    : "text-white/65 hover:text-white hover:bg-white/15"
                 }`}
               >
                 <Repeat className="w-3.5 h-3.5" />
@@ -753,21 +740,20 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <button
                 type="button"
                 onClick={handleCapturePng}
+                aria-label={t("videoSnapshotPng")}
                 title={t("videoSnapshotPng")}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#131C31] hover:bg-[#182235] border border-slate-400/20 text-[11px] font-medium text-slate-200 hover:text-sky-200 transition-colors whitespace-nowrap"
+                className="w-7 h-7 rounded-lg text-white/85 hover:text-white hover:bg-white/15 flex items-center justify-center transition-colors"
               >
-                <Camera className="w-3.5 h-3.5 text-amber-300" />
-                {!compact && (
-                  <span className="hidden sm:inline">{t("videoSnapshotPng")}</span>
-                )}
+                <Camera className="w-3.5 h-3.5" />
               </button>
 
-              {isWebm && (
+              {isWebm && !compact && (
                 <button
                   type="button"
                   onClick={handleDownloadCurrentMedia}
+                  aria-label={`${t("videoDownloadMedia")} .WEBM`}
                   title={`${t("videoDownloadMedia")} .WEBM`}
-                  className="p-1.5 rounded-lg bg-[#131C31] hover:bg-[#182235] border border-cyan-400/30 text-cyan-300 hover:text-cyan-200 transition-colors"
+                  className="w-7 h-7 rounded-lg text-white/85 hover:text-white hover:bg-white/15 flex items-center justify-center transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
                 </button>
@@ -776,8 +762,9 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
               <button
                 type="button"
                 onClick={() => void handleToggleFullscreen()}
+                aria-label={t("videoFullscreen")}
                 title={t("videoFullscreen")}
-                className="p-1.5 rounded-lg bg-[#131C31] hover:bg-[#182235] border border-slate-400/15 text-slate-300 hover:text-white transition-colors"
+                className="w-7 h-7 rounded-lg text-white/85 hover:text-white hover:bg-white/15 flex items-center justify-center transition-colors"
               >
                 {isFullscreen ? (
                   <Minimize className="w-3.5 h-3.5" />
@@ -789,6 +776,33 @@ export const VideoPlayer: React.FC<VideoPlayerProps> = ({
           </div>
         </div>
       )}
+    </div>
+  );
+
+  if (fillContainer) {
+    return (
+      <div ref={rootRef} className="w-full h-full overflow-hidden">
+        {viewportContent}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className="w-full h-full flex items-center justify-center overflow-hidden"
+    >
+      <div
+        ref={stageAreaRef}
+        className="w-full h-full flex items-center justify-center overflow-hidden relative"
+      >
+        <div
+          style={fittedStyle}
+          className="relative rounded-ms-xl overflow-hidden shadow-stage"
+        >
+          {viewportContent}
+        </div>
+      </div>
     </div>
   );
 };
