@@ -6,8 +6,8 @@
 
 *Focused strictly on **2D** mathematics, graphs, geometry, and formula derivations for Manim CE (`v0.18–v0.22`) — zero vendor lock-in, zero runtime wrapper library.*
 
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
-[![Release v2.2.0](https://img.shields.io/badge/Version-v2.2.0-6366F1.svg)](backend/pyproject.toml)
+[![CI](https://github.com/bayiwei64-dev/manim-stage/actions/workflows/ci.yml/badge.svg)](https://github.com/bayiwei64-dev/manim-stage/actions/workflows/ci.yml)
+[![Release v2.2.0](https://img.shields.io/badge/Version-v2.2.0-6366F1.svg)](https://github.com/bayiwei64-dev/manim-stage/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-94A3B8.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-83C167.svg)](backend/pyproject.toml)
 [![Manim CE v0.18–v0.22](https://img.shields.io/badge/Manim%20CE-v0.18%E2%80%93v0.22-FACC15.svg)](https://www.manim.community/)
@@ -16,8 +16,8 @@
 
 | Path | Best For | Setup Time | How to Start |
 | :--- | :--- | :---: | :--- |
-| **1. Online Playground** | Zero-install browser tryout (visual 2D editing, live KaTeX preview, `.py` export) | **0 sec** | Open `https://<owner>.github.io/manim-stage/` *(after enabling GitHub Pages via [`.github/workflows/pages.yml`](.github/workflows/pages.yml); runs 100% client-side with no backend)* |
-| **2. Standalone Desktop App** | Beginners & educators who want local MP4 / GIF / WebM / PNG rendering with zero CLI setup | **1 click** | Download **Windows (`.exe`)**, **macOS Apple Silicon (`.dmg`)**, or **Linux (`.AppImage`)** from **[GitHub Releases](../../releases)**, double-click & run *(bundles Python 3.12, Manim CE & FFmpeg)* |
+| **1. Online Playground** | Zero-install browser tryout (visual 2D editing, live KaTeX preview, `.py` export) | **0 sec** | Open **[bayiwei64-dev.github.io/manim-stage](https://bayiwei64-dev.github.io/manim-stage/)** *(runs 100% client-side with no backend)* |
+| **2. Standalone Desktop App** | Beginners & educators who want local MP4 / GIF / WebM / PNG rendering with zero CLI setup | **1 click** | Download **Windows (`.exe`)**, **macOS Apple Silicon (`.dmg`)**, or **Linux (`.AppImage`)** from **[GitHub Releases](https://github.com/bayiwei64-dev/manim-stage/releases)**, double-click & run *(bundles Python 3.12, Manim CE & FFmpeg)* |
 | **3. Developer / CLI Install** | Contributors & existing Python/Manim users | **2 min** | Run `start.bat` (Windows) / `./scripts/dev.sh` (macOS/Linux), or install with `pip install -e backend && manim-stage` |
 
 > **First-Time Desktop Tips:**
@@ -177,7 +177,7 @@ Deploy `frontend/dist` to any static host, or enable GitHub Pages using [`.githu
 
 ### Path 2: Standalone Desktop App (Recommended for Local Video Rendering)
 
-Download the prebuilt installer from **[GitHub Releases](../../releases)** (built by [`.github/workflows/release.yml`](.github/workflows/release.yml)):
+Download the prebuilt installer from **[GitHub Releases](https://github.com/bayiwei64-dev/manim-stage/releases)** (built by [`.github/workflows/release.yml`](.github/workflows/release.yml)):
 
 - **Windows**: `ManimStage_*_x64-setup.exe` (NSIS installer, no admin privileges required)
 - **macOS (Apple Silicon)**: `ManimStage_*_aarch64.dmg`

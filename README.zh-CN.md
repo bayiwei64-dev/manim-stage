@@ -6,8 +6,8 @@
 
 *专注 **2D** 数学图像、几何推导与公式动画（适配 Manim CE `v0.18–v0.22`）——零私有运行时锁定，导出即标准代码。*
 
-[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
-[![Version v2.2.0](https://img.shields.io/badge/Version-v2.2.0-6366F1.svg)](backend/pyproject.toml)
+[![CI](https://github.com/bayiwei64-dev/manim-stage/actions/workflows/ci.yml/badge.svg)](https://github.com/bayiwei64-dev/manim-stage/actions/workflows/ci.yml)
+[![Version v2.2.0](https://img.shields.io/badge/Version-v2.2.0-6366F1.svg)](https://github.com/bayiwei64-dev/manim-stage/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-94A3B8.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-83C167.svg)](backend/pyproject.toml)
 [![Manim CE v0.18–v0.22](https://img.shields.io/badge/Manim%20CE-v0.18%E2%80%93v0.22-FACC15.svg)](https://www.manim.community/)
@@ -16,8 +16,8 @@
 
 | 方式 | 最适合人群 | 上手耗时 | 如何开始 |
 | :--- | :--- | :---: | :--- |
-| **1. 在线 Playground** | 零安装浏览器抢先体验（2D 可视化编排、实时 KaTeX 预览、导出 `.py`） | **0 秒** | 打开 `https://<owner>.github.io/manim-stage/` *（通过 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 启用 GitHub Pages 后可用；100% 浏览器端运行，无需后端）* |
-| **2. 独立桌面版（推荐）** | 零命令行基础的新手与教师，直接本地渲染 MP4 / GIF / WebM / PNG | **双击即用** | 前往 **[GitHub Releases](../../releases)** 下载 **Windows (`.exe`)**、**macOS Apple Silicon (`.dmg`)** 或 **Linux (`.AppImage`)** 安装包 *（已内置 Python 3.12、Manim CE 与 FFmpeg）* |
+| **1. 在线 Playground** | 零安装浏览器抢先体验（2D 可视化编排、实时 KaTeX 预览、导出 `.py`） | **0 秒** | 打开 **[bayiwei64-dev.github.io/manim-stage](https://bayiwei64-dev.github.io/manim-stage/)** *（100% 浏览器端运行，无需后端）* |
+| **2. 独立桌面版（推荐）** | 零命令行基础的新手与教师，直接本地渲染 MP4 / GIF / WebM / PNG | **双击即用** | 前往 **[GitHub Releases](https://github.com/bayiwei64-dev/manim-stage/releases)** 下载 **Windows (`.exe`)**、**macOS Apple Silicon (`.dmg`)** 或 **Linux (`.AppImage`)** 安装包 *（已内置 Python 3.12、Manim CE 与 FFmpeg）* |
 | **3. 开发者 / CLI 安装** | 开源贡献者或已有 Python / Manim 环境的开发者 | **2 分钟** | Windows 双击 [`start.bat`](start.bat) / macOS & Linux 运行 `./scripts/dev.sh`，或执行 `pip install -e backend && manim-stage` |
 
 > **桌面版首次使用提示：**
@@ -177,7 +177,7 @@ VITE_PLAYGROUND_MODE=true npm run build
 
 ### 方式 2：独立桌面版（推荐 · 开箱即用）
 
-前往 **[GitHub Releases](../../releases)** 下载对应系统的安装包（由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建）：
+前往 **[GitHub Releases](https://github.com/bayiwei64-dev/manim-stage/releases)** 下载对应系统的安装包（由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建）：
 
 - **Windows**：`ManimStage_*_x64-setup.exe`（NSIS 安装程序，无需管理员权限）
 - **macOS（Apple Silicon）**：`ManimStage_*_aarch64.dmg`
