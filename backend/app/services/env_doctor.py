@@ -9,9 +9,9 @@ import shutil
 import subprocess
 import sys
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable
 
 from app.config import WorkDirs, build_subprocess_env, ensure_work_dirs
 from app.i18n import DEFAULT_LANG, Lang, tr
@@ -168,8 +168,7 @@ class EnvDoctor:
     def __init__(
         self,
         work_dirs_provider: Callable[[], WorkDirs] = ensure_work_dirs,
-        run_probe: Callable[[list[str], dict[str, str], float], tuple[int, str, str]]
-        | None = None,
+        run_probe: Callable[[list[str], dict[str, str], float], tuple[int, str, str]] | None = None,
         which_fn: Callable[[str, str | None], str | None] | None = None,
         platform_name: str | None = None,
     ) -> None:
@@ -342,9 +341,7 @@ class EnvDoctor:
             fix_command=fix_cmd,
         )
 
-    def _check_ffmpeg(
-        self, env: dict[str, str], search_path: str, os_name: str
-    ) -> _ToolFact:
+    def _check_ffmpeg(self, env: dict[str, str], search_path: str, os_name: str) -> _ToolFact:
         ffmpeg_path = self._which_fn("ffmpeg", search_path)
         ffprobe_path = self._which_fn("ffprobe", search_path)
         fix_cmd = _os_fix_command("ffmpeg", os_name)
@@ -399,9 +396,7 @@ class EnvDoctor:
             fix_command=None,
         )
 
-    def _check_latex(
-        self, env: dict[str, str], search_path: str, os_name: str
-    ) -> _ToolFact:
+    def _check_latex(self, env: dict[str, str], search_path: str, os_name: str) -> _ToolFact:
         pdflatex_path = self._which_fn("pdflatex", search_path)
         fix_cmd = _os_fix_command("latex", os_name)
 
@@ -444,9 +439,7 @@ class EnvDoctor:
             fix_command=None,
         )
 
-    def _check_dvisvgm(
-        self, env: dict[str, str], search_path: str, os_name: str
-    ) -> _ToolFact:
+    def _check_dvisvgm(self, env: dict[str, str], search_path: str, os_name: str) -> _ToolFact:
         dvisvgm_path = self._which_fn("dvisvgm", search_path)
         fix_cmd = _os_fix_command("dvisvgm", os_name)
 

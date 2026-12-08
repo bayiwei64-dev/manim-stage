@@ -1742,19 +1742,20 @@ export function getLocalizedEasingLabel(
 }
 
 export function getLocalizedObjectMeta(
-  desc: ObjectDescriptor<any, any> | undefined,
+  desc:
+    | Pick<
+        ObjectDescriptor,
+        "type" | "displayName" | "description" | "displayNameEn" | "descriptionEn"
+      >
+    | undefined,
   lang: Language
 ): { displayName: string; description: string } {
   if (!desc) return { displayName: "", description: "" };
   if (lang === "en") {
-    const ext = desc as unknown as {
-      displayNameEn?: string;
-      descriptionEn?: string;
-    };
     const fb = OBJECT_EN_FALLBACK[desc.type];
     return {
-      displayName: ext.displayNameEn || fb?.displayName || desc.displayName,
-      description: ext.descriptionEn || fb?.description || desc.description,
+      displayName: desc.displayNameEn || fb?.displayName || desc.displayName,
+      description: desc.descriptionEn || fb?.description || desc.description,
     };
   }
   return {
@@ -1764,19 +1765,20 @@ export function getLocalizedObjectMeta(
 }
 
 export function getLocalizedAnimationMeta(
-  desc: AnimationDescriptor<any> | undefined,
+  desc:
+    | Pick<
+        AnimationDescriptor,
+        "type" | "displayName" | "description" | "displayNameEn" | "descriptionEn"
+      >
+    | undefined,
   lang: Language
 ): { displayName: string; description: string } {
   if (!desc) return { displayName: "", description: "" };
   if (lang === "en") {
-    const ext = desc as unknown as {
-      displayNameEn?: string;
-      descriptionEn?: string;
-    };
     const fb = ANIMATION_EN_FALLBACK[desc.type];
     return {
-      displayName: ext.displayNameEn || fb?.displayName || desc.displayName,
-      description: ext.descriptionEn || fb?.description || desc.description,
+      displayName: desc.displayNameEn || fb?.displayName || desc.displayName,
+      description: desc.descriptionEn || fb?.description || desc.description,
     };
   }
   return {

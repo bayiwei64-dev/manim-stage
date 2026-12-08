@@ -1,4 +1,14 @@
-"""P0 local security hardening middlewares: DNS rebinding Host allowlist and Write-API guard."""
+"""Localhost security boundary middlewares: DNS rebinding Host allowlist and Write-API guard.
+
+Threat model: ManimStage executes arbitrary Python/Manim scene code locally on behalf of the
+desktop or browser UI. Even when bound to 127.0.0.1, any malicious webpage open in the user's
+browser can attempt to reach localhost via DNS rebinding or cross-origin POST/DELETE requests.
+Two layered middlewares close those paths without requiring user-managed auth tokens:
+1. ``HostAllowlistMiddleware`` (outermost): blocks DNS rebinding before CORS or routing runs.
+2. ``WriteApiGuardMiddleware`` (innermost): enforces custom header + strict Origin allowlist
+   + JSON Content-Type on mutating ``/api/*`` calls, while leaving GET/HEAD/OPTIONS open for
+   ``EventSource`` SSE, ``<video>``, and ``<img>`` elements that cannot send custom headers.
+"""
 
 from __future__ import annotations
 
@@ -40,7 +50,14 @@ def _extract_hostname(host_header: str) -> str | None:
 
 
 class HostAllowlistMiddleware(BaseHTTPMiddleware):
-    """Reject requests with non-localhost Host headers to defend against DNS rebinding."""
+    """Reject requests with non-localhost Host headers to defend against DNS rebinding.
+
+    Why Tauri origins (``tauri.localhost``) are intentionally excluded from ``ALLOWED_HOSTS``:
+    the Tauri WebView loads its frontend from ``tauri.localhost`` (so it appears in ``Origin``),
+    but every HTTP request to the Python sidecar targets ``127.0.0.1:<port>`` (the ``Host``).
+    Keeping ``ALLOWED_HOSTS`` strictly loopback ensures external domains rebound to 127.0.0.1
+    are rejected immediately regardless of dynamic sidecar port selection.
+    """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         host_header = request.headers.get("host", "")
@@ -79,7 +96,10 @@ class WriteApiGuardMiddleware(BaseHTTPMiddleware):
 
         lang = resolve_lang(request)
 
-        # 1. Require explicit custom client header (prevents simple cross-origin CSRF)
+        # 1. Require explicit custom client header.
+        # Why: browsers never allow simple cross-origin HTML <form> or navigator.sendBeacon
+        # requests to set custom headers; any cross-origin JS fetch setting it triggers a CORS
+        # preflight that rejects non-allowlisted origins before the write handler executes.
         client_flag = request.headers.get(CLIENT_HEADER_NAME, "").strip()
         if client_flag != CLIENT_HEADER_EXPECTED:
             return JSONResponse(
@@ -109,7 +129,9 @@ class WriteApiGuardMiddleware(BaseHTTPMiddleware):
                 },
             )
 
-        # 2. If Origin header is present, it MUST strictly match the localhost allowlist
+        # 2. If Origin header is present, it MUST strictly match the dynamic loopback + Tauri
+        # allowlist (including the active MANIM_STAGE_PORT chosen by CLI or desktop sidecar).
+        # Exact normalized matching prevents prefix-spoofing such as `http://127.0.0.1.evil.com`.
         origin = request.headers.get("origin", "").strip().rstrip("/")
         if origin:
             allowed_lower = {o.lower().rstrip("/") for o in get_allowed_origins()}
@@ -141,7 +163,9 @@ class WriteApiGuardMiddleware(BaseHTTPMiddleware):
                     },
                 )
 
-        # 3. POST /api/render strictly requires application/json Content-Type
+        # 3. POST /api/render strictly requires application/json Content-Type.
+        # Defense-in-depth against text/plain or form-encoded cross-site payloads that bypass
+        # CORS preflight if a future client ever relaxes header rules.
         if method == "POST" and path.rstrip("/") == "/api/render":
             content_type = request.headers.get("content-type", "").strip().lower()
             if not content_type.startswith("application/json"):

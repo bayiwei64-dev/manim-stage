@@ -10,7 +10,11 @@ export * from "./registry/types";
 export * from "./registry";
 
 // UX Helper Utilities
-export { autoIsolateLatexTokens } from "./helpers/latexTokens";
+export {
+  autoIsolateLatexTokens,
+  findUnsafeIsolatedSubstrings,
+} from "./helpers/latexTokens";
+export type { UnsafeIsolatedSubstring } from "./helpers/latexTokens";
 export {
   checkMoveActionToPrevious,
   computeTimelineSchedule,

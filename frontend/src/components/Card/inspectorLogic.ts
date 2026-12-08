@@ -121,9 +121,6 @@ export function findLinkedMorphPartner(
   return null;
 }
 
-/** Spec-named alias for `findLinkedMorphPartner` (§5.24). */
-export const linkedMorphPartner = findLinkedMorphPartner;
-
 /**
  * Hook returning `handleConfirmDerive` for FormulaDeriveWizard inside
  * ObjectCard or RightInspector (§5.24).

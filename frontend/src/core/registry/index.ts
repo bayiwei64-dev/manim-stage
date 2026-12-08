@@ -156,28 +156,28 @@ export function getRecommendedEntranceAnimation(obj: SceneObject): AnimationType
 }
 
 export function getLocalizedObjectName(
-  descriptor: ObjectDescriptor<any, any>,
+  descriptor: Pick<ObjectDescriptor, "displayName" | "displayNameEn">,
   lang: Language = "zh",
 ): string {
   return lang === "en" ? descriptor.displayNameEn : descriptor.displayName;
 }
 
 export function getLocalizedObjectDescription(
-  descriptor: ObjectDescriptor<any, any>,
+  descriptor: Pick<ObjectDescriptor, "description" | "descriptionEn">,
   lang: Language = "zh",
 ): string {
   return lang === "en" ? descriptor.descriptionEn : descriptor.description;
 }
 
 export function getLocalizedAnimationName(
-  descriptor: AnimationDescriptor<any>,
+  descriptor: Pick<AnimationDescriptor, "displayName" | "displayNameEn">,
   lang: Language = "zh",
 ): string {
   return lang === "en" ? descriptor.displayNameEn : descriptor.displayName;
 }
 
 export function getLocalizedAnimationDescription(
-  descriptor: AnimationDescriptor<any>,
+  descriptor: Pick<AnimationDescriptor, "description" | "descriptionEn">,
   lang: Language = "zh",
 ): string {
   return lang === "en" ? descriptor.descriptionEn : descriptor.description;

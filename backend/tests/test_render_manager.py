@@ -399,3 +399,124 @@ def test_render_manager_png_still_and_transparent_webm_flags(tmp_path: Path) -> 
     assert "row-mt=1" in webm_cmd
 
     manager.shutdown()
+
+
+def test_render_manager_auto_recovers_from_partial_cache_corruption(tmp_path: Path) -> None:
+    dirs = ensure_work_dirs(tmp_path / "work_heal")
+    corrupt_partial = (
+        dirs.media_dir / "videos" / "scene" / "480p15" / "partial_movie_files" / "Demo" / "bad.mp4"
+    )
+    corrupt_partial.parent.mkdir(parents=True, exist_ok=True)
+    corrupt_partial.write_bytes(b"TRUNCATED")
+
+    recorded: list[list[str]] = []
+
+    def _flaky_popen(cmd: list[str], **kwargs) -> subprocess.Popen[str]:
+        recorded.append(list(cmd))
+        attempt = len(recorded)
+        media_dir = cmd[cmd.index("--media_dir") + 1]
+        out_name = cmd[cmd.index("--output_file") + 1]
+        if attempt == 1:
+            script = (
+                "import sys\n"
+                "print('av.error.InvalidDataError: [Errno 1094995529] Invalid data found when processing input: partial_movie_files/bad.mp4', flush=True)\n"
+                "sys.exit(1)\n"
+            )
+        else:
+            script = (
+                "import pathlib\n"
+                f"out_dir = pathlib.Path({media_dir!r}) / 'videos/scene/480p15'\n"
+                "out_dir.mkdir(parents=True, exist_ok=True)\n"
+                f"target = out_dir / {out_name!r}\n"
+                "target.write_bytes(b'\\x00\\x00\\x00\\x18ftypmp42RECOVERED')\n"
+                "print('Combining to Movie file.', flush=True)\n"
+            )
+        return subprocess.Popen([sys.executable, "-c", script], **kwargs)
+
+    manager = RenderManager(
+        work_dirs=dirs,
+        env_doctor=_StubEnvDoctor(dirs),
+        popen_factory=_flaky_popen,
+    )
+    req = RenderRequest(
+        code="from manim import *\nclass Demo(Scene):\n    def construct(self):\n        self.wait(1)\n",
+        sceneClassName="Demo",
+        quality="preview",
+    )
+    res = manager.submit(req)
+    events = _collect_sse_events(manager, res.jobId)
+
+    assert len(recorded) == 2
+    assert "--disable_caching" not in recorded[0]
+    assert "--disable_caching" in recorded[1]
+    assert not corrupt_partial.exists()
+    assert events[-1][0] == "done"
+
+    # Persistent corruption must fail cleanly after 2 attempts (no infinite retry loop)
+    always_bad_cmds: list[list[str]] = []
+
+    def _always_corrupt_popen(cmd: list[str], **kwargs) -> subprocess.Popen[str]:
+        always_bad_cmds.append(list(cmd))
+        script = (
+            "import sys\n"
+            "print('av.error.InvalidDataError: Invalid data found when processing input', flush=True)\n"
+            "sys.exit(1)\n"
+        )
+        return subprocess.Popen([sys.executable, "-c", script], **kwargs)
+
+    manager._popen_factory = _always_corrupt_popen
+    bad_res = manager.submit(
+        RenderRequest(code="class StillBad(Scene): pass\n", sceneClassName="StillBad")
+    )
+    bad_events = _collect_sse_events(manager, bad_res.jobId)
+    assert len(always_bad_cmds) == 2
+    assert bad_events[-1][0] == "error"
+    assert bad_events[-1][1]["error"]["category"] == "runtime"
+
+    manager.shutdown()
+
+
+def test_remux_mp4_faststart_invokes_ffmpeg_and_falls_back_safely(
+    monkeypatch, tmp_path: Path
+) -> None:
+    from app.services import render_process
+
+    src_mp4 = tmp_path / "out_job1.mp4"
+    src_mp4.write_bytes(b"ORIGINAL_MP4")
+    captured_cmd: list[str] = []
+
+    def _ok_run(cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
+        captured_cmd.extend(cmd)
+        Path(cmd[-1]).write_bytes(b"FASTSTART_MP4")
+        return subprocess.CompletedProcess(cmd, returncode=0)
+
+    monkeypatch.setattr(render_process.shutil, "which", lambda *_a, **_kw: "ffmpeg")
+    monkeypatch.setattr(render_process.subprocess, "run", _ok_run)
+
+    remuxed = render_process.remux_mp4_faststart(src_mp4, {"PATH": "/usr/bin"})
+    assert remuxed != src_mp4
+    assert remuxed.read_bytes() == b"FASTSTART_MP4"
+    assert captured_cmd[:7] == ["ffmpeg", "-y", "-i", str(src_mp4), "-c", "copy", "-movflags"]
+    assert "+faststart" in captured_cmd
+    remuxed.unlink()
+
+    # Non-zero exit code falls back safely and cleans up partial output
+    def _fail_run(cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
+        Path(cmd[-1]).write_bytes(b"PARTIAL")
+        return subprocess.CompletedProcess(cmd, returncode=1)
+
+    monkeypatch.setattr(render_process.subprocess, "run", _fail_run)
+    fallback_rc = render_process.remux_mp4_faststart(src_mp4, {"PATH": "/usr/bin"})
+    assert fallback_rc == src_mp4
+    assert not src_mp4.with_name("out_job1_faststart.mp4").exists()
+
+    # Timeout falls back safely
+    def _timeout_run(cmd: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=15.0)
+
+    monkeypatch.setattr(render_process.subprocess, "run", _timeout_run)
+    assert render_process.remux_mp4_faststart(src_mp4, {"PATH": "/usr/bin"}) == src_mp4
+
+    # Missing ffmpeg falls back immediately
+    monkeypatch.setattr(render_process.shutil, "which", lambda *_a, **_kw: None)
+    assert render_process.remux_mp4_faststart(src_mp4, {"PATH": ""}) == src_mp4

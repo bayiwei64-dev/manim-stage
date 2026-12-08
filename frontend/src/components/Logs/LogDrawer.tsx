@@ -4,14 +4,12 @@ import { useI18n } from "../../i18n";
 import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 import { Button, IconButton } from "../common";
 
-export interface LogDrawerProps {}
-
 /**
  * Concept A warm-light bottom Render Log Drawer (§5.19):
  * 220px warm white floating sheet with rounded top corners, monospace 12.5px log stream,
  * Copy all button, and Close button. Hidden in Playground mode.
  */
-export const LogDrawer: React.FC<LogDrawerProps> = () => {
+export const LogDrawer: React.FC = () => {
   const { t } = useI18n();
   const showLogDrawer = useWorkbenchStore((s) => s.showLogDrawer);
   const setShowLogDrawer = useWorkbenchStore((s) => s.setShowLogDrawer);

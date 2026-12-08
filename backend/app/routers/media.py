@@ -12,6 +12,8 @@ from fastapi.responses import FileResponse
 
 from app.i18n import resolve_lang, tr
 from app.models.render import CacheStatsResponse, ClearCacheResponse
+from app.services.render_cache import CACHED_MEDIA_SUFFIXES
+from app.services.render_process import purge_partial_video_cache
 
 router = APIRouter(prefix="/api/media", tags=["media"])
 
@@ -23,7 +25,6 @@ _MEDIA_TYPES: dict[str, str] = {
     "webm": "video/webm",
     "png": "image/png",
 }
-_CACHED_SUFFIXES = frozenset({".mp4", ".gif", ".webm", ".png"})
 
 
 def _sanitize_download_filename(
@@ -36,7 +37,7 @@ def _sanitize_download_filename(
         cleaned = f"manim-stage-{fallback_hash[:12]}"
 
     cleaned_path = Path(cleaned)
-    if cleaned_path.suffix.lower() in _CACHED_SUFFIXES:
+    if cleaned_path.suffix.lower() in CACHED_MEDIA_SUFFIXES:
         stem = cleaned_path.stem
     else:
         stem = cleaned
@@ -58,7 +59,7 @@ def _iter_cached_media_files(cache_dir: Path) -> list[Path]:
         for item in cache_dir.iterdir():
             if (
                 item.is_file()
-                and item.suffix.lower() in _CACHED_SUFFIXES
+                and item.suffix.lower() in CACHED_MEDIA_SUFFIXES
                 and not item.name.startswith(".tmp_")
             ):
                 files.append(item)
@@ -67,10 +68,28 @@ def _iter_cached_media_files(cache_dir: Path) -> list[Path]:
     return files
 
 
+def _measure_scratch_video_bytes(media_dir: Path) -> int:
+    videos_dir = media_dir / "videos"
+    if not videos_dir.is_dir():
+        return 0
+    total = 0
+    try:
+        for item in videos_dir.rglob("*"):
+            if item.is_file():
+                try:
+                    total += item.stat().st_size
+                except OSError:
+                    continue
+    except OSError:
+        return total
+    return total
+
+
 @router.get("/cache/stats", response_model=CacheStatsResponse)
 def get_cache_stats(request: Request) -> CacheStatsResponse:
     work_dirs = request.app.state.work_dirs
     cache_dir: Path = work_dirs.cache_dir.resolve()
+    media_dir: Path = work_dirs.media_dir.resolve()
     count = 0
     total_bytes = 0
     for item in _iter_cached_media_files(cache_dir):
@@ -79,6 +98,7 @@ def get_cache_stats(request: Request) -> CacheStatsResponse:
             count += 1
         except OSError:
             continue
+    total_bytes += _measure_scratch_video_bytes(media_dir)
     return CacheStatsResponse(
         count=count,
         totalBytes=total_bytes,
@@ -88,7 +108,9 @@ def get_cache_stats(request: Request) -> CacheStatsResponse:
 
 @router.delete("/cache", response_model=ClearCacheResponse)
 def clear_render_cache(request: Request) -> ClearCacheResponse:
-    cache_dir: Path = request.app.state.work_dirs.cache_dir.resolve()
+    work_dirs = request.app.state.work_dirs
+    cache_dir: Path = work_dirs.cache_dir.resolve()
+    media_dir: Path = work_dirs.media_dir.resolve()
     deleted_count = 0
     freed_bytes = 0
     for item in _iter_cached_media_files(cache_dir):
@@ -99,6 +121,9 @@ def clear_render_cache(request: Request) -> ClearCacheResponse:
             freed_bytes += size
         except OSError:
             continue
+
+    _, scratch_freed_bytes = purge_partial_video_cache(media_dir)
+    freed_bytes += scratch_freed_bytes
     return ClearCacheResponse(deletedCount=deleted_count, freedBytes=freed_bytes)
 
 
@@ -146,7 +171,7 @@ def get_rendered_media(
     if download == 1:
         ascii_name, utf8_name = _sanitize_download_filename(filename, content_hash, ext)
         headers["Content-Disposition"] = (
-            f'attachment; filename="{ascii_name}"; filename*=UTF-8\'\'{quote(utf8_name)}'
+            f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(utf8_name)}"
         )
 
     return FileResponse(

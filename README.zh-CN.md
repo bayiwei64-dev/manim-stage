@@ -2,17 +2,29 @@
 
 [English](README.md) | **简体中文**
 
-**面向 Manim Community Edition 的本地优先可视化工作台——将结构化场景 JSON 编译为干净、可独立运行的标准 `.py` 源码。**
+**面向 Manim Community Edition 的本地优先 2D 可视化工作台——将结构化场景 JSON 编译为干净、可独立运行的标准 `.py` 源码。**
+
+*专注 **2D** 数学图像、几何推导与公式动画（适配 Manim CE `v0.18–v0.22`）——零私有运行时锁定，导出即标准代码。*
 
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
+[![Version v2.2.0](https://img.shields.io/badge/Version-v2.2.0-6366F1.svg)](backend/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-94A3B8.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-83C167.svg)](backend/pyproject.toml)
 [![Manim CE v0.18–v0.22](https://img.shields.io/badge/Manim%20CE-v0.18%E2%80%93v0.22-FACC15.svg)](https://www.manim.community/)
 
-- **独立桌面版（开箱即用，零环境配置）**：前往 [GitHub Releases](../../releases) 下载 **Windows (`.exe`)**、**macOS (`.dmg`)** 或 **Linux (`.AppImage`)** 安装包——内置完整 Python 3.12、Manim CE 与 FFmpeg 运行时，需要 `MathTex` 公式时可在应用内一键按需安装 **TinyTeX**。
-- **在线体验 Playground**：`https://<owner>.github.io/manim-stage/` *（启用 GitHub Pages 后将 `<owner>` 替换为你的 GitHub 用户名/组织名——Playground 100% 在浏览器端纯前端运行，无需后端即可可视化编排、实时 KaTeX 预览并生成 `.py` 源码；本地视频渲染可通过桌面版或 `manim-stage` CLI 完成）*。
+### 30 秒上手 · 3 种使用方式
 
-![ManimStage 工作台总览](docs/assets/workbench-en.png)
+| 方式 | 最适合人群 | 上手耗时 | 如何开始 |
+| :--- | :--- | :---: | :--- |
+| **1. 在线 Playground** | 零安装浏览器抢先体验（2D 可视化编排、实时 KaTeX 预览、导出 `.py`） | **0 秒** | 打开 `https://<owner>.github.io/manim-stage/` *（通过 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 启用 GitHub Pages 后可用；100% 浏览器端运行，无需后端）* |
+| **2. 独立桌面版（推荐）** | 零命令行基础的新手与教师，直接本地渲染 MP4 / GIF / WebM / PNG | **双击即用** | 前往 **[GitHub Releases](../../releases)** 下载 **Windows (`.exe`)**、**macOS Apple Silicon (`.dmg`)** 或 **Linux (`.AppImage`)** 安装包 *（已内置 Python 3.12、Manim CE 与 FFmpeg）* |
+| **3. 开发者 / CLI 安装** | 开源贡献者或已有 Python / Manim 环境的开发者 | **2 分钟** | Windows 双击 [`start.bat`](start.bat) / macOS & Linux 运行 `./scripts/dev.sh`，或执行 `pip install -e backend && manim-stage` |
+
+> **桌面版首次使用提示：**
+> - **Windows SmartScreen 提示**：开源社区安装包暂未购买商业代码签名证书，Windows 首次启动可能弹出「Windows 已保护你的电脑」——点击 **更多信息 → 仍要运行** 即可正常使用。
+> - **数学公式组件（`MathTex` / TinyTeX）**：纯文本、几何图形、函数曲线与动态微积分模板开箱即用、无需 LaTeX；需要渲染 `MathTex` 公式时，打开应用内 **环境体检** 点击 **一键安装数学公式组件 (TinyTeX)** 即可按需自动配置。
+
+![ManimStage 2D 可视化工作台总览](docs/assets/workbench-en.png)
 
 ---
 
@@ -29,7 +41,7 @@
 
 ## 零锁定逃生舱（Zero Lock-In）
 
-ManimStage 将 `.manim-stage.json` 作为结构化场景 IR，在浏览器端直接编译为清晰、符合 PEP8 风格的 Manim CE Python 代码——**不依赖任何私有运行时库，也不在源码中注入标记注释**。
+ManimStage 将 `.manim-stage.json` 作为结构化 2D 场景 IR，在浏览器端直接编译为清晰、符合 PEP8 风格的 Manim CE Python 代码——**不依赖任何私有运行时库，也不在源码中注入标记注释**。
 
 以下是由上方 `sine-derivative` 模板**原样编译导出、未经修改的完整 `.py` 代码**：
 
@@ -92,7 +104,7 @@ class SineDerivativeScene(Scene):
 manim -qh sine_derivative.py SineDerivativeScene
 ```
 
-动态联动模板（如 `calculus-dynamic`）同样导出标准 `ValueTracker` + `always_redraw` 代码（`manim -qh calculus_dynamic.py CalculusDynamicScene`）。
+动态联动模板（如 `calculus-dynamic`）同样导出标准 `ValueTracker` + `always_redraw` 代码（`manim -qh calculus_dynamic.py CalculusDynamicScene`）。非 `16:9` 画幅（`9:16` / `1:1`）导出时会在 `config.frame_width` 上方附带简洁的命令行分辨率提示注释（如 `-r 480,854` 或 `-r 600,600`），避免脱离工作台单独运行时像素拉伸。
 
 ---
 
@@ -102,25 +114,27 @@ manim -qh sine_derivative.py SineDerivativeScene
 
 | 工具 | 工作流 | 代码输出 | 最适用场景 | 权衡取舍 |
 | :--- | :--- | :--- | :--- | :--- |
-| **ManimStage** | 可视化场景 JSON -> 交互画布与时间轴 -> 本地 Manim CE 渲染 | 确定性、独立可运行的标准 Manim CE `.py` + 带外 `SourceMap` | 快速 2D 排版、公式推导、课程/演讲演示，以及导出后再用代码深度扩展的原型 | 仅专注 2D Manim CE；复杂自定义 updater 或算法逻辑仍适合手写 Python |
+| **ManimStage** | 可视化 2D 场景 JSON → 交互画布与时间轴 → 本地 Manim CE 渲染 | 确定性、独立可运行的标准 Manim CE `.py` + 带外 `SourceMap` | 快速 2D 排版、公式推导、课程/演讲演示，以及导出后再用代码深度扩展的原型 | 仅专注 2D Manim CE；复杂自定义 updater 或算法逻辑仍适合手写 Python |
 | **VS Code + Manim Sideview** | 代码优先 IDE + 侧边实时预览 | 手写 Python（完整 Manim API） | 含复杂自定义 Mobject、循环生成、数据驱动或 3D 的专业场景 | 手动微调坐标排版耗时较高，对非程序员上手门槛较高 |
 | **PyQt `manim-studio`** | 直接耦合 Manim 运行时与 Qt 控件的桌面 GUI | 直接与 Python/Qt 运行时交互 | 偏好 Python 原生桌面环境的交互式探索 | 与桌面运行时耦合较深，不提供纯浏览器无后端 Playground |
-| **AI 提示词生成 Manim 工具** | 自然语言描述 -> 大模型生成脚本 | 非确定性的生成代码 | 快速起草初始思路或一次性草稿 | 时间轴节奏与精确排版较难微调，偶发 API 版本漂移与调试成本 |
+| **AI 提示词生成 Manim 工具** | 自然语言描述 → 大模型生成脚本 | 非确定性的生成代码 | 快速起草初始思路或一次性草稿 | 时间轴节奏与精确排版较难微调，偶发 API 版本漂移与调试成本 |
+
+关于 Manim 社区真实痛点与现有工具的逐项对比，请参阅 [`docs/competitive-audit.md`](docs/competitive-audit.md)。
 
 ---
 
-## 核心能力
+## 核心 2D 能力
 
-- **14 种积木对象（Registry 注册表架构）**：
+- **14 种 2D 积木对象（Registry 注册表架构）**：
   - **数学与文字**：`MathTex`（内置常用 LaTeX 片段 + 即时 KaTeX 预览）、`Text`（免 LaTeX 原生 Unicode 文本）
   - **图像与参数联动**：`Axes`、`function_plot`（白名单递归下降解析器）、`Area`（静态或绑定 `ValueTracker` 的动态积分面积）、`NumberLine`（支持任意旋转角）、非可视参数控制器 `ValueTracker`
   - **几何图形**：`Circle`、`Rectangle` / `RoundedRectangle`、`Dot`（世界坐标 / `axes.c2p` / 动态 `axes.i2gp`）、`Line` / `DashedLine`（两点连线或屏幕空间动态切线）
   - **标注组件**：`Arrow`、`SurroundingRectangle`（惰性声明）、`Brace`（惰性声明，支持纯文本或 LaTeX）
-- **13 种动画与时间轴控制**：`Write`、`Create`、`FadeIn`、`GrowFromCenter`、`TransformMatchingTex`、`Indicate`、`Circumscribe`、`SetColor`、`MoveTo`、`Shift`、`Scale`、`SetValue`、`FadeOut`，以及 `Wait` 停顿卡片、并行动作编排与**一键清场**（仅对当前活跃可视对象生成 `FadeOut`）。
-- **交互式世界坐标画布**：直接拖拽与磁吸对齐（`0.15` 世界单位，按住 `Alt` 临时关闭）、几何控制柄、拖拽合并撤销，以及无需等待 `pdflatex` 的即时 KaTeX 公式渲染。
-- **一键公式推导**：选中任意 `MathTex` 对象，自动提取公共片段（`autoIsolateLatexTokens`）并一键生成 `TransformMatchingTex` 平滑变形步骤。
-- **高频迭代能力**：支持**单步快速预览**（`self.next_section(skip_animations=...)`）、单步**静态帧 PNG（`-s`）**、L1 SHA-256 内容哈希缓存，以及 50/50 **双栏分屏**（联动 CodeMirror 6 高亮）。
-- **多画幅与透明通道导出**：支持 `16:9`、`9:16`、`1:1` 等比例方像素画幅；支持 **MP4**、**GIF / 透明 GIF**、**透明 WebM（VP9 Alpha）** 与 **透明 PNG**（带棋盘格预览）。
+- **13 种动画与三步引导流**：`Write`、`Create`、`FadeIn`、`GrowFromCenter`、`TransformMatchingTex`、`Indicate`、`Circumscribe`、`SetColor`、`MoveTo`、`Shift`、`Scale`、`SetValue`、`FadeOut`，以及 `Wait` 停顿卡片、并行动作编排与**一键清场**（仅对当前活跃可视对象生成 `FadeOut`）。
+- **交互式 2D 世界坐标画布**：直接拖拽与磁吸对齐（`0.15` 世界单位，按住 `Alt` 临时关闭）、几何控制柄、拖拽合并撤销，以及无需等待 `pdflatex` 的即时 KaTeX 公式渲染。
+- **一键公式推导与静态防错校验**：选中 `MathTex` 自动提取公共片段（`autoIsolateLatexTokens`）生成 `TransformMatchingTex`，并在渲染前主动提示 `MathTex` 中误填中文/非 ASCII 字符、不安全的 `substrings_to_isolate` 拆词，以及切换 `16:9`↔`9:16`/`1:1` 时的对象出界风险。
+- **稳健的本地渲染引擎**：支持**单步快速预览**（`self.next_section(skip_animations=...)`）、单步**静态帧 PNG（`-s`）**、双车道队列（预览可抢占 vs 导出独立 FIFO）、L1 SHA-256 内容哈希缓存（清理缓存同时释放 `media/videos` 临时碎片）、**局部缓存损坏自愈**（遇到 `InvalidDataError` / `partial_movie_files` 损坏时自动清理并禁用缓存重试一次），以及 50/50 **双栏分屏**（联动 CodeMirror 6 高亮）。
+- **多画幅与高兼容媒体导出**：支持 `16:9`、`9:16`、`1:1` 方像素画幅；**MP4** 自动执行零重编码 `ffmpeg -movflags +faststart` 封装（确保 Safari、微信、网页与 PowerPoint Online 秒开起播），同时支持 **GIF / 透明 GIF**、**透明 WebM（VP9 Alpha）** 与 **透明 PNG**（带棋盘格预览）。
 - **完整中英文双语与无 LaTeX 优雅降级**：界面、属性面板、校验诊断与环境体检一键切换 `EN / 中文`。未安装 LaTeX 时，纯文本、几何图形、函数曲线与动态微积分模板均可正常渲染，坐标轴与数轴会自动避开 LaTeX 刻度标签。
 
 ### 内置教学模板（`examples/templates/`）
@@ -142,28 +156,42 @@ manim -qh sine_derivative.py SineDerivativeScene
 
 ## Manim 版本兼容性
 
-> **重要说明**：ManimStage 仅适配 **Manim Community Edition（`v0.18–v0.22`）**。  
+> **重要说明**：ManimStage 仅适配 **2D Manim Community Edition（`v0.18–v0.22`）**。  
 > **不兼容 `manimgl`**（3Blue1Brown 的 OpenGL 版本）。
 
 ---
 
-## 快速开始
+## 详细安装与快速开始
 
-### 方式零：独立桌面安装包（推荐 · 开箱即用）
+### 方式 1：在线 Playground（0 秒纯浏览器体验）
 
-直接前往 **[GitHub Releases](../../releases)** 下载对应系统的安装包：
+本地构建或部署零后端静态版——100% 在浏览器内完成 2D 排版、实时 KaTeX 预览与 `.py` 代码生成：
+
+```bash
+cd frontend
+npm install
+VITE_PLAYGROUND_MODE=true npm run build
+```
+
+将 `frontend/dist` 部署至任意静态托管服务，或使用 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 一键发布至 GitHub Pages（支持 `VITE_BASE_PATH` 子路径）。
+
+### 方式 2：独立桌面版（推荐 · 开箱即用）
+
+前往 **[GitHub Releases](../../releases)** 下载对应系统的安装包（由 [`.github/workflows/release.yml`](.github/workflows/release.yml) 自动构建）：
 
 - **Windows**：`ManimStage_*_x64-setup.exe`（NSIS 安装程序，无需管理员权限）
 - **macOS（Apple Silicon）**：`ManimStage_*_aarch64.dmg`
 - **Linux**：`ManimStage_*_amd64.AppImage`
 
-桌面版已完整内嵌 **Python 3.12**、**Manim Community Edition** 与 **FFmpeg**，双击安装即可在本地渲染 MP4 / GIF / 透明 WebM / PNG，无需手动配置命令行、Python 或环境变量。
+桌面版已完整内嵌 **Python 3.12**、**Manim Community Edition** 与 **FFmpeg**，双击安装即可本地渲染 MP4 / GIF / 透明 WebM / PNG，无需手动配置命令行、Python 或系统 `PATH`。
 
-- **Windows SmartScreen 提示说明**：由于开源社区安装包暂未购买商业代码签名证书，Windows 首次运行时可能弹出「Windows 已保护你的电脑」提示。点击 **更多信息 → 仍要运行** 即可正常安装与启动。
-- **按需一键安装数学公式引擎（TinyTeX）**：为控制安装包体积，桌面版默认不捆绑体积庞大的 LaTeX 发行版。普通文本、几何图形、函数曲线与动态微积分模板均可立即可用；当需要渲染 `MathTex` 数学公式时，在应用内打开 **环境体检**（或点击公式编辑器中的提示按钮），点击 **一键安装数学公式组件 (TinyTeX)** 即可自动静默下载并配置完成。
-- **本地自行打包 Windows 安装包**：安装 Rust（`x86_64-pc-windows-msvc`）、Node.js 20+ 与 Python 3.12 后，在仓库根目录执行 `.\scripts\build_desktop.ps1` 即可生成 `.exe` 安装包。
+- **Windows SmartScreen 提示说明**：由于开源安装包暂未购买商业代码签名证书，Windows 首次运行时可能弹出「Windows 已保护你的电脑」提示。点击 **更多信息 → 仍要运行** 即可正常安装与启动。
+- **按需一键安装数学公式组件（TinyTeX）**：为控制安装包体积，桌面版默认不捆绑庞大的 LaTeX 发行版。普通文本、几何图形、函数曲线与动态微积分模板均可立即可用；需要渲染 `MathTex` 公式时，打开应用内 **环境体检**（或点击公式编辑器中的提示按钮），点击 **一键安装数学公式组件 (TinyTeX)** 即可自动静默下载并配置完成。
+- **本地自行打包 Windows 安装包**：安装 Rust（`x86_64-pc-windows-msvc`）、Node.js 20+ 与 Python 3.12 后，在仓库根目录执行 `.\scripts\build_desktop.ps1`。
 
-### 环境前置要求（源码 / CLI 运行模式）
+### 方式 3：开发者 / CLI 安装
+
+#### 环境前置要求（源码 / CLI 模式）
 
 - **Python 3.11+**（`requires-python >= 3.11`）
 - **Manim Community Edition（`v0.18–v0.22`）**（执行 `pip install -e backend` 时会自动安装）
@@ -171,17 +199,17 @@ manim -qh sine_derivative.py SineDerivativeScene
 - **LaTeX** *（可选）* — 仅在渲染 `MathTex` 公式或 LaTeX 刻度数字时需要（Windows 推荐 `TeX Live` / `MiKTeX`，macOS 使用 `MacTeX`，Linux 使用 `TeX Live`）
 - **Node.js 20+（LTS）** *（仅前端开发或构建 `frontend/dist` 时需要；使用单端口 `manim-stage` 运行预构建产物时无需 Node.js）*
 
-### 方式一：本地开发一键启动（热重载）
+#### 选项 A：本地开发一键启动（热重载）
 
-- **Windows**：双击根目录 `start.bat`，或执行 `.\scripts\dev.ps1`
+- **Windows**：双击根目录 [`start.bat`](start.bat)，或执行 `.\scripts\dev.ps1`
 - **macOS / Linux**：
   ```bash
   chmod +x ./scripts/dev.sh && ./scripts/dev.sh
   ```
 
-启动脚本会优先使用 `uv`，未安装 `uv` 时自动回退到 `python -m venv` + `pip`。启动后访问 **http://127.0.0.1:5173**（后端 API 文档位于 `http://127.0.0.1:8765/docs`）。
+启动脚本会优先使用 `uv`，未安装 `uv` 时自动回退到 `python -m venv` + `pip`。启动后访问 **http://127.0.0.1:5173**（后端 API 文档位于 `http://127.0.0.1:8765/api/docs`，访问 `/docs` 会自动跳转）。
 
-### 方式二：单端口 CLI（`manim-stage`）
+#### 选项 B：单端口 CLI（`manim-stage`）
 
 构建一次前端并安装后端包，即可通过单一本地端口运行完整工作台：
 
@@ -194,21 +222,12 @@ manim-stage
 
 默认自动打开 **http://127.0.0.1:8765**（支持 `--host`、`--port`、`--no-browser`、`--static-dir` 参数）。
 
-### 方式三：纯前端静态 Playground 构建（零后端）
-
-```bash
-cd frontend
-npm install
-VITE_PLAYGROUND_MODE=true npm run build
-```
-
-将 `frontend/dist` 部署至任意静态托管服务即可（GitHub Pages 子路径配置参见 [`.github/workflows/pages.yml`](.github/workflows/pages.yml) 中的 `VITE_BASE_PATH`）。
-
 ### 环境变量说明
 
 | 环境变量 | 用途 |
 | :--- | :--- |
 | `MANIM_STAGE_WORKDIR` | 指定隔离的纯 ASCII 渲染与缓存目录（向后兼容旧版 `MANIM_STUDIO_WORKDIR` 回退） |
+| `MANIM_STAGE_PORT` | 由 CLI 或 Tauri 桌面端动态传入的监听端口，使 CORS / CSRF 本地白名单自动匹配实际端口 |
 | `MANIM_STAGE_STATIC_DIR` | 指定 `manim-stage` 托管的前端构建目录（`frontend/dist`） |
 | `MANIM_STAGE_ALLOWED_ORIGINS` | 逗号分隔的额外本地白名单 `Origin` |
 | `VITE_PLAYGROUND_MODE` | 前端构建时设为 `true`，关闭后端调用并以纯前端 Playground 模式运行 |
@@ -218,7 +237,7 @@ VITE_PLAYGROUND_MODE=true npm run build
 
 ## 边界与非目标（Scope & Non-Goals）
 
-为了保持编译器与工作台的可预测性和可维护性，ManimStage 明确**不包含**以下方向：
+为了保持编译器与工作台的可预测性和可维护性，ManimStage 明确专注 **2D** 领域，**不包含**以下方向：
 
 - **不支持 3D 场景与 3D 相机**（不做 `ThreeDScene`、三维曲面或 `manimgl` OpenGL 管线）
 - **不内置 AI / 大模型提示词生成 Manim 代码功能**
@@ -230,47 +249,49 @@ VITE_PLAYGROUND_MODE=true npm run build
 
 ManimStage 是默认绑定在 `127.0.0.1:8765` 的**单用户本地桌面工具**，切勿将其暴露在 `0.0.0.0` 或不可信网络中。核心防护机制包括：
 
-- **DNS 重绑定防护**：`HostAllowlistMiddleware`（`backend/app/security.py`）拒绝一切非本地 `Host` 请求头（返回 `400`）。
-- **写接口 CSRF 防护**：`WriteApiGuardMiddleware` 要求所有 `POST` / `DELETE` `/api/*` 请求携带 `X-ManimStage-Client: 1` 且 `Origin` 严格命中本地白名单（否则返回 `403`），并强制 `POST /api/render` 使用 `Content-Type: application/json`（否则返回 `415`）。
+- **DNS 重绑定防护**：`HostAllowlistMiddleware`（`backend/app/security.py`）拒绝一切非本地 `Host` 请求头（返回 `400`）——即便在 Tauri 桌面版中，`tauri.localhost` 也仅作为 `Origin` 放行，绝不放行非回环 `Host`。
+- **写接口 CSRF 防护**：`WriteApiGuardMiddleware` 要求所有 `POST` / `DELETE` `/api/*` 请求携带 `X-ManimStage-Client: 1` 且 `Origin` 严格命中本地 / Tauri 白名单（否则返回 `403`），并强制 `POST /api/render` 使用 `Content-Type: application/json`（否则返回 `415`）。
 - **白名单数学表达式解析器**：场景 JSON 中的函数表达式通过递归下降解析器校验（`frontend/src/core/codegen/exprSanitizer.ts`），不使用 `eval`。
 - **关于自由代码编辑模式的坦诚说明**：当你主动开启可选的**自由代码编辑**模式时，本地后端会按设计执行你修改后的 Python 脚本——其安全边界与你在本地终端直接运行 `manim` 或本地 Jupyter Notebook 一致。
 
-完整安全策略与漏洞报告方式请查阅 [SECURITY.md](SECURITY.md)。
+完整安全策略与漏洞报告方式请查阅 [`SECURITY.md`](SECURITY.md)。
 
 ---
 
-## 架构与可扩展性
+## 架构与贡献者文档
 
 ```mermaid
 flowchart LR
     subgraph Frontend["ManimStage 前端 (React + TypeScript + Vite)"]
-        Canvas["世界坐标画布与 KaTeX 预览"]
+        Canvas["2D 世界坐标画布与 KaTeX 预览"]
         Store["Zustand + Immer + Zundo (Scene JSON IR)"]
-        Core["纯 TS 核心引擎 (14 对象, 13 动画, 表达式校验, 编译器)"]
-        Stage["视频播放器、CodeMirror 6 与时间轴"]
+        Core["纯 TS 核心引擎 (14 种 2D 对象, 13 种动画, 校验器, 表达式解析, 编译器)"]
+        Stage["视频播放器、CodeMirror 6 与分镜时间轴"]
         Canvas <--> Store
         Store --> Core
         Core -->|"干净 .py + SourceMap + 诊断信息"| Stage
     end
 
-    subgraph Backend["本地渲染后端 (FastAPI · 127.0.0.1:8765)"]
+    subgraph Backend["本地渲染后端 (FastAPI · 127.0.0.1:8765 / 桌面端动态端口)"]
         Sec["本地安全中间件 (Host 白名单 + CSRF 防护)"]
         Pre["AST 预检与环境体检"]
-        Mgr["渲染管理器 (SHA-256 缓存, SSE 进度, 透明通道导出)"]
+        Mgr["渲染管理器 (双车道队列, SHA-256 缓存, +faststart 封装, 缓存损坏自愈, SSE)"]
         WorkDir["纯 ASCII 隔离目录 (cache, media, jobs)"]
         Sec --> Pre --> Mgr --> WorkDir
     end
 
-    Manim["本地 Manim CE + FFmpeg + 可选 LaTeX"]
+    Manim["本地 Manim CE + FFmpeg + 可选 LaTeX / TinyTeX"]
 
     Core -->|"POST /api/render"| Sec
     Mgr -->|"SSE 进度 + MP4 / WebM / GIF / PNG"| Stage
     WorkDir <--> Manim
 ```
 
-- **Scene IR JSON Schema（Draft 2020-12）**：[`schema/scene.v1.schema.json`](schema/scene.v1.schema.json)
-- **参与贡献指南**：[`CONTRIBUTING.md`](CONTRIBUTING.md)
-- **新增一个 Manim 积木节点（Registry 教程）**：[`docs/contributing-a-node.md`](docs/contributing-a-node.md)
+- **5 分钟贡献者代码导览（英文）**：[`docs/architecture.md`](docs/architecture.md)
+- **参与贡献指南与本地 CI 检查**：[`CONTRIBUTING.md`](CONTRIBUTING.md)
+- **新增一个 2D Manim 积木节点（Registry 教程）**：[`docs/contributing-a-node.md`](docs/contributing-a-node.md)
+- **Scene IR v1.0 JSON Schema（Draft 2020-12）**：[`schema/scene.v1.schema.json`](schema/scene.v1.schema.json)
+- **社区痛点与竞品分析审计**：[`docs/competitive-audit.md`](docs/competitive-audit.md)
 
 ---
 

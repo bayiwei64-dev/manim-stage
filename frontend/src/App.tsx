@@ -11,6 +11,7 @@ import { getLocalizedDiagnostic, useI18n } from "./i18n";
 import { useAutosave } from "./hooks/useAutosave";
 import { useBreakpoint } from "./hooks/useBreakpoint";
 import { useFlowStep } from "./hooks/useFlowStep";
+import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useSceneStore } from "./store/useSceneStore";
 import { useWorkbenchStore } from "./store/useWorkbenchStore";
 import { initDesktopBackend, isDesktopApp } from "./services/api";
@@ -35,22 +36,11 @@ import { PlaygroundModal } from "./components/Modals/PlaygroundModal";
 const MIN_STORYBOARD_HEIGHT = 132;
 const MAX_STORYBOARD_HEIGHT = 360;
 
-function isEditableElement(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
-  if (target.isContentEditable) return true;
-  if (target.closest(".cm-editor")) return true;
-  return false;
-}
-
 export const App: React.FC = () => {
   const { lang, t } = useI18n();
   const bp = useBreakpoint();
 
   const document = useSceneStore((s) => s.document);
-  const duplicateObject = useSceneStore((s) => s.duplicateObject);
-  const deleteObject = useSceneStore((s) => s.deleteObject);
 
   const isPlayground = useWorkbenchStore((s) => s.isPlayground);
   const isBuildPlayground = useWorkbenchStore((s) => s.isBuildPlayground);
@@ -63,38 +53,18 @@ export const App: React.FC = () => {
     "starting" | "connecting" | "ready"
   >("starting");
   const [desktopBootAttempt, setDesktopBootAttempt] = useState(0);
+
   const activeStep = useWorkbenchStore((s) => s.activeStep);
   const setActiveStep = useWorkbenchStore((s) => s.setActiveStep);
-  const toggleDrawerCollapsed = useWorkbenchStore(
-    (s) => s.toggleDrawerCollapsed
-  );
-  const allBlocksOpen = useWorkbenchStore((s) => s.allBlocksOpen);
-  const setAllBlocksOpen = useWorkbenchStore((s) => s.setAllBlocksOpen);
-  const codeDrawerOpen = useWorkbenchStore((s) => s.codeDrawerOpen);
-  const setCodeDrawerOpen = useWorkbenchStore((s) => s.setCodeDrawerOpen);
-  const toggleCodeDrawer = useWorkbenchStore((s) => s.toggleCodeDrawer);
-  const showLogDrawer = useWorkbenchStore((s) => s.showLogDrawer);
-  const setShowLogDrawer = useWorkbenchStore((s) => s.setShowLogDrawer);
-  const sceneSettingsOpen = useWorkbenchStore((s) => s.sceneSettingsOpen);
-  const setSceneSettingsOpen = useWorkbenchStore((s) => s.setSceneSettingsOpen);
   const preferredExport = useWorkbenchStore((s) => s.preferredExport);
 
-  const selection = useWorkbenchStore((s) => s.selection);
   const codeEditUnlocked = useWorkbenchStore((s) => s.codeEditUnlocked);
   const customCode = useWorkbenchStore((s) => s.customCode);
   const envReport = useWorkbenchStore((s) => s.envReport);
-  const focusMode = useWorkbenchStore((s) => s.focusMode);
-  const setFocusMode = useWorkbenchStore((s) => s.setFocusMode);
   const autoRender = useWorkbenchStore((s) => s.autoRender);
   const renderStatus = useWorkbenchStore((s) => s.renderStatus);
   const exportingMedia = useWorkbenchStore((s) => s.exportingMedia);
   const lastRenderedCode = useWorkbenchStore((s) => s.lastRenderedCode);
-
-  const shortcutsModalOpen = useWorkbenchStore((s) => s.shortcutsModalOpen);
-  const templateGalleryOpen = useWorkbenchStore((s) => s.templateGalleryOpen);
-  const projectsModalOpen = useWorkbenchStore((s) => s.projectsModalOpen);
-  const envModalOpen = useWorkbenchStore((s) => s.envModalOpen);
-  const playgroundModalOpen = useWorkbenchStore((s) => s.playgroundModalOpen);
 
   const checkEnv = useWorkbenchStore((s) => s.checkEnv);
   const startRender = useWorkbenchStore((s) => s.startRender);
@@ -104,17 +74,6 @@ export const App: React.FC = () => {
   const selectObject = useWorkbenchStore((s) => s.selectObject);
   const selectAction = useWorkbenchStore((s) => s.selectAction);
   const selectStep = useWorkbenchStore((s) => s.selectStep);
-  const selectSettings = useWorkbenchStore((s) => s.selectSettings);
-  const setStageView = useWorkbenchStore((s) => s.setStageView);
-  const toggleFocusMode = useWorkbenchStore((s) => s.toggleFocusMode);
-  const setShortcutsModalOpen = useWorkbenchStore(
-    (s) => s.setShortcutsModalOpen
-  );
-  const setTemplateGalleryOpen = useWorkbenchStore(
-    (s) => s.setTemplateGalleryOpen
-  );
-  const setProjectsModalOpen = useWorkbenchStore((s) => s.setProjectsModalOpen);
-  const setEnvModalOpen = useWorkbenchStore((s) => s.setEnvModalOpen);
   const setPlaygroundModalOpen = useWorkbenchStore(
     (s) => s.setPlaygroundModalOpen
   );
@@ -136,10 +95,10 @@ export const App: React.FC = () => {
   const isRendering =
     renderStatus === "queued" || renderStatus === "running" || exportingMedia;
 
-  // Guided 3-step auto-advance & coach progression (§4.2 & §4.4)
+  // Guided 3-step auto-advance & coach progression
   const flow = useFlowStep(effectiveCode);
 
-  // Debounced 1500ms autosave for active local project (§5.2)
+  // Debounced 1500ms autosave for active local project
   const { saveNow, retrySave } = useAutosave();
 
   // Storyboard height: step-aware default with manual drag override (132-360px)
@@ -223,7 +182,7 @@ export const App: React.FC = () => {
     };
   }, [isDesktopMode, desktopBootAttempt]);
 
-  // Startup initialization (§6 #53)
+  // Startup initialization
   useEffect(() => {
     if (desktopPhase !== "ready") return;
     void checkEnv({ autoOpenOnMissing: true });
@@ -231,10 +190,9 @@ export const App: React.FC = () => {
     if (initialObjects.length > 0) {
       selectObject(initialObjects[0].id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [desktopPhase]);
+  }, [desktopPhase, checkEnv, selectObject]);
 
-  // Unified guarded render / export trigger (§5.5 & §5.24)
+  // Unified guarded render / export trigger
   const handleTriggerRender = useCallback(
     (opts?: { qualityOverride?: RenderQuality }) => {
       if (isPlayground) {
@@ -284,7 +242,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      // Non-MP4 preferredExport routes through exportTransparentMedia with EXPLICIT transparent flag (§5.5)
+      // Non-MP4 preferredExport routes through exportTransparentMedia with explicit transparent flag
       if (preferredExport === "gif") {
         void exportTransparentMedia("gif", { transparent: false });
       } else if (preferredExport === "webm_t") {
@@ -346,205 +304,18 @@ export const App: React.FC = () => {
     handleTriggerRender,
   ]);
 
-  // Global keyboard shortcuts (§5.24, §8.2, §9.2)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const mod = e.ctrlKey || e.metaKey;
-      const keyLower = e.key.toLowerCase();
-
-      // Ctrl+Enter works everywhere (including CodeMirror & inputs)
-      if (mod && e.key === "Enter") {
-        e.preventDefault();
-        setActiveStep(3, "auto");
-        handleTriggerRender();
-        return;
-      }
-
-      // Ctrl+S works BEFORE isEditableElement check (§5.24)
-      if (mod && keyLower === "s") {
-        e.preventDefault();
-        saveNow();
-        return;
-      }
-
-      // Escape: close modals/drawers first; blur if inside an input (§5.24); else close card
-      if (e.key === "Escape") {
-        const hadModal =
-          shortcutsModalOpen ||
-          templateGalleryOpen ||
-          projectsModalOpen ||
-          envModalOpen ||
-          playgroundModalOpen ||
-          sceneSettingsOpen;
-
-        if (hadModal) {
-          setShortcutsModalOpen(false);
-          setTemplateGalleryOpen(false);
-          setProjectsModalOpen(false);
-          setEnvModalOpen(false);
-          setPlaygroundModalOpen(false);
-          setSceneSettingsOpen(false);
-          return;
-        }
-        if (allBlocksOpen) {
-          setAllBlocksOpen(false);
-          return;
-        }
-        if (codeDrawerOpen) {
-          setCodeDrawerOpen(false);
-          return;
-        }
-        if (showLogDrawer) {
-          setShowLogDrawer(false);
-          return;
-        }
-        if (focusMode) {
-          setFocusMode(false);
-          return;
-        }
-        if (isEditableElement(e.target)) {
-          (e.target as HTMLElement).blur();
-          return;
-        }
-        if (selection.kind !== "settings") {
-          selectSettings();
-        }
-        return;
-      }
-
-      if (isEditableElement(e.target)) return;
-
-      // Alt+1 / Alt+2 / Alt+3 matched via e.code for macOS compatibility (§5.24)
-      if (e.altKey && !mod) {
-        if (e.code === "Digit1") {
-          e.preventDefault();
-          setActiveStep(1, "user");
-          return;
-        }
-        if (e.code === "Digit2") {
-          e.preventDefault();
-          setActiveStep(2, "user");
-          return;
-        }
-        if (e.code === "Digit3") {
-          e.preventDefault();
-          setActiveStep(3, "user");
-          return;
-        }
-      }
-
-      if (mod && keyLower === "z" && !e.shiftKey) {
-        e.preventDefault();
-        useSceneStore.temporal.getState().undo();
-        return;
-      }
-      if (mod && ((keyLower === "z" && e.shiftKey) || keyLower === "y")) {
-        e.preventDefault();
-        useSceneStore.temporal.getState().redo();
-        return;
-      }
-      if (mod && keyLower === "d") {
-        if (selection.kind === "object") {
-          e.preventDefault();
-          const copyId = duplicateObject(selection.objectId, lang);
-          if (copyId) {
-            selectObject(copyId);
-            showToast(t("toastDuplicatedObject"), "info");
-          }
-        }
-        return;
-      }
-
-      if (mod || e.altKey) return;
-
-      if (e.key === "Delete" || e.key === "Backspace") {
-        if (selection.kind === "object") {
-          e.preventDefault();
-          const objs = useSceneStore.getState().document.objects;
-          const target = objs.find((o) => o.id === selection.objectId);
-          if (target) {
-            deleteObject(target.id);
-            const remaining = objs.filter((o) => o.id !== target.id);
-            if (remaining.length > 0) {
-              selectObject(remaining[0].id);
-            } else {
-              selectSettings();
-            }
-            showToast(t("toastDeletedUndo", { name: target.name }), "info", {
-              label: t("toastUndoAction"),
-              onClick: () => useSceneStore.temporal.getState().undo(),
-            });
-          }
-        }
-        return;
-      }
-
-      if (e.key === "[") {
-        e.preventDefault();
-        toggleDrawerCollapsed();
-      } else if (e.key === "1") {
-        setStageView("canvas");
-      } else if (e.key === "2") {
-        setStageView("video");
-      } else if (e.key === "3") {
-        toggleCodeDrawer(false);
-      } else if (e.key === "4") {
-        toggleCodeDrawer(true);
-      } else if (keyLower === "f") {
-        toggleFocusMode();
-      } else if (e.key === "?") {
-        e.preventDefault();
-        setShortcutsModalOpen(!shortcutsModalOpen);
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [
-    handleTriggerRender,
-    saveNow,
-    selection,
-    duplicateObject,
-    deleteObject,
-    selectObject,
-    selectSettings,
-    setActiveStep,
-    setStageView,
-    toggleDrawerCollapsed,
-    toggleCodeDrawer,
-    toggleFocusMode,
-    shortcutsModalOpen,
-    templateGalleryOpen,
-    projectsModalOpen,
-    envModalOpen,
-    playgroundModalOpen,
-    sceneSettingsOpen,
-    allBlocksOpen,
-    codeDrawerOpen,
-    showLogDrawer,
-    focusMode,
-    setShortcutsModalOpen,
-    setTemplateGalleryOpen,
-    setProjectsModalOpen,
-    setEnvModalOpen,
-    setPlaygroundModalOpen,
-    setSceneSettingsOpen,
-    setAllBlocksOpen,
-    setCodeDrawerOpen,
-    setShowLogDrawer,
-    setFocusMode,
-    showToast,
-    lang,
-    t,
-  ]);
+  useGlobalShortcuts({
+    onTriggerRender: handleTriggerRender,
+    onSaveNow: saveNow,
+  });
 
   if (isDesktopMode && desktopPhase !== "ready") {
     const splashStatus =
       desktopStatusKey === "connecting"
         ? t("desktopSplashConnecting")
         : desktopStatusKey === "ready"
-        ? t("desktopSplashReady")
-        : t("desktopSplashStarting");
+          ? t("desktopSplashReady")
+          : t("desktopSplashStarting");
     return (
       <DesktopSplash
         phase={desktopPhase}
@@ -623,7 +394,7 @@ export const App: React.FC = () => {
       <ShortcutsModal />
       <PlaygroundModal effectiveCode={effectiveCode} />
 
-      {/* Warm-Light Bottom-Center Toast with optional Undo action (§5.22 & §8.3) */}
+      {/* Warm-Light Bottom-Center Toast with optional Undo action */}
       {toast ? (
         <div className="fixed bottom-5 left-1/2 -translate-x-1/2 z-toast pointer-events-none px-4">
           <div

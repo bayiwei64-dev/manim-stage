@@ -2,17 +2,29 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-**A local-first visual workbench that compiles Scene JSON into clean, standalone Manim Community Edition Python.**
+**A local-first 2D visual workbench that compiles Scene JSON into clean, standalone Manim Community Edition Python.**
+
+*Focused strictly on **2D** mathematics, graphs, geometry, and formula derivations for Manim CE (`v0.18–v0.22`) — zero vendor lock-in, zero runtime wrapper library.*
 
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg)](.github/workflows/ci.yml)
+[![Release v2.2.0](https://img.shields.io/badge/Version-v2.2.0-6366F1.svg)](backend/pyproject.toml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-94A3B8.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-83C167.svg)](backend/pyproject.toml)
 [![Manim CE v0.18–v0.22](https://img.shields.io/badge/Manim%20CE-v0.18%E2%80%93v0.22-FACC15.svg)](https://www.manim.community/)
 
-- **Desktop App (Zero Setup)**: Download the standalone installer for **Windows (`.exe`)**, **macOS (`.dmg`)**, or **Linux (`.AppImage`)** from [GitHub Releases](../../releases) — bundles Python 3.12, Manim CE, and FFmpeg out of the box, with optional one-click **TinyTeX** installation inside the app for `MathTex` formulas.
-- **Try Online Playground**: `https://<owner>.github.io/manim-stage/` *(replace `<owner>` with your GitHub username/org after enabling GitHub Pages — the Playground runs 100% client-side in your browser for visual editing, live KaTeX preview, and `.py` codegen with zero backend required; local video rendering runs via the Desktop App or `manim-stage` CLI)*.
+### Start in 30 Seconds — 3 Ways to Run
 
-![ManimStage Workbench](docs/assets/workbench-en.png)
+| Path | Best For | Setup Time | How to Start |
+| :--- | :--- | :---: | :--- |
+| **1. Online Playground** | Zero-install browser tryout (visual 2D editing, live KaTeX preview, `.py` export) | **0 sec** | Open `https://<owner>.github.io/manim-stage/` *(after enabling GitHub Pages via [`.github/workflows/pages.yml`](.github/workflows/pages.yml); runs 100% client-side with no backend)* |
+| **2. Standalone Desktop App** | Beginners & educators who want local MP4 / GIF / WebM / PNG rendering with zero CLI setup | **1 click** | Download **Windows (`.exe`)**, **macOS Apple Silicon (`.dmg`)**, or **Linux (`.AppImage`)** from **[GitHub Releases](../../releases)**, double-click & run *(bundles Python 3.12, Manim CE & FFmpeg)* |
+| **3. Developer / CLI Install** | Contributors & existing Python/Manim users | **2 min** | Run `start.bat` (Windows) / `./scripts/dev.sh` (macOS/Linux), or install with `pip install -e backend && manim-stage` |
+
+> **First-Time Desktop Tips:**
+> - **Windows SmartScreen**: Because open-source builds are currently unsigned, Windows may show *"Windows protected your PC"* on first launch — click **More info → Run anyway** to proceed.
+> - **Math Formulas (`MathTex` / TinyTeX)**: Non-LaTeX scenes (`Text`, shapes, `Axes`, plots, `ValueTracker`) render immediately out of the box. Whenever you need `MathTex`, open **Env Doctor** in the app and click **One-Click Install Math Engine (TinyTeX)** to install LaTeX on demand.
+
+![ManimStage 2D Visual Workbench](docs/assets/workbench-en.png)
 
 ---
 
@@ -29,7 +41,7 @@ All three GIFs below were exported directly from built-in ManimStage templates a
 
 ## Zero Lock-In Escape Hatch
 
-ManimStage treats `.manim-stage.json` as structured Scene IR and compiles it in the browser into readable, PEP8-formatted Manim CE Python with **no runtime wrapper library and no marker-comment clutter**.
+ManimStage treats `.manim-stage.json` as structured 2D Scene IR and compiles it in the browser into readable, PEP8-formatted Manim CE Python with **no runtime wrapper library and no marker-comment clutter**.
 
 Below is the **verbatim, unmodified `.py` output** compiled from the `sine-derivative` template above:
 
@@ -92,7 +104,7 @@ Export that file and walk away from ManimStage completely—it renders identical
 manim -qh sine_derivative.py SineDerivativeScene
 ```
 
-Dynamic linkage templates (like `calculus-dynamic`) likewise emit standard `ValueTracker` + `always_redraw` Manim CE code (`manim -qh calculus_dynamic.py CalculusDynamicScene`).
+Dynamic linkage templates (like `calculus-dynamic`) likewise emit standard `ValueTracker` + `always_redraw` Manim CE code (`manim -qh calculus_dynamic.py CalculusDynamicScene`). Non-`16:9` exports (`9:16` / `1:1`) include a clean CLI resolution hint comment (`-r 480,854` or `-r 600,600`) above `config.frame_width` so standalone renders preserve square pixels.
 
 ---
 
@@ -102,25 +114,27 @@ Different Manim workflows optimize for different stages of production. ManimStag
 
 | Tool | Workflow | Code Output | Best Fit | Tradeoffs |
 | :--- | :--- | :--- | :--- | :--- |
-| **ManimStage** | Visual Scene JSON -> interactive canvas + timeline -> local Manim CE render | Deterministic, standalone Manim CE `.py` with out-of-band `SourceMap` | Fast 2D layout, formula derivations, classroom/talk visuals, prototyping scenes you later extend in code | 2D Manim CE only; complex custom updaters/algorithms still belong in Python |
+| **ManimStage** | Visual 2D Scene JSON → interactive canvas + timeline → local Manim CE render | Deterministic, standalone Manim CE `.py` with out-of-band `SourceMap` | Fast 2D layout, formula derivations, classroom/talk visuals, prototyping scenes you later extend in code | Strictly 2D Manim CE; complex custom updaters/algorithms still belong in Python |
 | **VS Code + Manim Sideview** | Code-first Python IDE with side-by-side preview | Hand-written Python (full Manim API) | Production scenes with custom mobjects, loops, data pipelines, or 3D | Slower visual placement tweaking and higher onboarding barrier for non-coders |
 | **PyQt `manim-studio`** | Python-native desktop GUI directly coupled to the Manim runtime & Qt widgets | Direct runtime state / Python integration | Interactive desktop exploration inside a Python/Qt environment | Tighter desktop runtime coupling; not a browser-based zero-backend Playground |
-| **AI Prompt-to-Manim wrappers** | Natural-language prompts -> LLM-generated scripts | Non-deterministic generated Python | Rough initial brainstorming or quick throwaway drafts | Fragile timing/layout control, version drift, and iterative debugging overhead |
+| **AI Prompt-to-Manim wrappers** | Natural-language prompts → LLM-generated scripts | Non-deterministic generated Python | Rough initial brainstorming or quick throwaway drafts | Fragile timing/layout control, version drift, and iterative debugging overhead |
+
+For a detailed, evidence-backed breakdown of Manim community pain points vs. ManimStage's codebase, see [`docs/competitive-audit.md`](docs/competitive-audit.md).
 
 ---
 
-## Core Capabilities
+## Core 2D Capabilities
 
-- **14 Building Blocks (Registry Pattern)**:
+- **14 2D Building Blocks (Registry Pattern)**:
   - **Math & Text**: `MathTex` (LaTeX quick snippets + instant KaTeX preview), `Text` (zero-LaTeX Unicode)
   - **Graphs & Linkage**: `Axes`, `function_plot` (whitelisted recursive-descent parser), `Area` (static or `ValueTracker`-driven integral area), `NumberLine` (rotatable), non-visual `ValueTracker`
   - **Geometry**: `Circle`, `Rectangle` / `RoundedRectangle`, `Dot` (world coords, `axes.c2p`, or dynamic `axes.i2gp`), `Line` / `DashedLine` (two-point or screen-space dynamic tangent)
   - **Annotations**: `Arrow`, `SurroundingRectangle` (lazy declaration), `Brace` (lazy declaration, plain text or LaTeX)
-- **13 Animations + Timeline Controls**: `Write`, `Create`, `FadeIn`, `GrowFromCenter`, `TransformMatchingTex`, `Indicate`, `Circumscribe`, `SetColor`, `MoveTo`, `Shift`, `Scale`, `SetValue`, `FadeOut`, plus `Wait` cards, parallel action steps, and **One-Click Clear Stage** (`FadeOut` for active visual objects only).
-- **Interactive World-Space Canvas**: Direct drag with magnetic snapping (`0.15` world units; hold `Alt` to bypass), geometry handles, coalesced Undo, and instant KaTeX rendering without waiting on `pdflatex`.
-- **1-Click Formula Derivation**: Select any `MathTex` node to auto-isolate shared tokens (`autoIsolateLatexTokens`) and generate a `TransformMatchingTex` step.
-- **Fast Iteration**: **Single-Step Fast Preview** (`self.next_section(skip_animations=...)`), per-step **Still PNG (`-s`)**, L1 SHA-256 render cache, and 50/50 **Split View** with CodeMirror 6 highlighting.
-- **Aspect Ratios & Alpha Exports**: `16:9`, `9:16`, and `1:1` square-pixel frames; **MP4**, **GIF / Transparent GIF**, **Transparent WebM (VP9 Alpha)**, and **Transparent PNG** with checkerboard preview.
+- **13 Animations + Guided 3-Step Flow**: `Write`, `Create`, `FadeIn`, `GrowFromCenter`, `TransformMatchingTex`, `Indicate`, `Circumscribe`, `SetColor`, `MoveTo`, `Shift`, `Scale`, `SetValue`, `FadeOut`, plus `Wait` cards, parallel action steps, and **One-Click Clear Stage** (`FadeOut` for active visual objects only).
+- **Interactive 2D World-Space Canvas**: Direct drag with magnetic snapping (`0.15` world units; hold `Alt` to bypass), geometry handles, coalesced Undo, and instant KaTeX rendering without waiting on `pdflatex`.
+- **1-Click Formula Derivation & Static Guardrails**: Auto-isolate shared tokens (`autoIsolateLatexTokens`) for `TransformMatchingTex`, plus pre-render warnings for non-ASCII/CJK characters in `MathTex`, unsafe `substrings_to_isolate` entries, and out-of-frame `16:9`↔`9:16`/`1:1` placements.
+- **Resilient Local Render Engine**: **Single-Step Fast Preview** (`self.next_section(skip_animations=...)`), per-step **Still PNG (`-s`)**, dual-lane queue (preemptible preview vs. isolated FIFO export), L1 SHA-256 render cache with full `media/videos` cleanup, **self-healing `partial_movie_files` recovery** (auto-clears corrupted partial caches and retries once cleanly), and 50/50 **Split View** with CodeMirror 6 highlighting.
+- **Aspect Ratios & Web-Ready Exports**: `16:9`, `9:16`, and `1:1` square-pixel frames; **MP4** (automatically remuxed with zero-reencode `ffmpeg -movflags +faststart` for instant progressive playback in Safari, WeChat, web embeds, and PowerPoint Online), **GIF / Transparent GIF**, **Transparent WebM (VP9 Alpha)**, and **Transparent PNG** with checkerboard preview.
 - **Full `EN / 中文` UI & Zero-LaTeX Degradation**: Instant bilingual switch across UI, Inspector, diagnostics, and Env Doctor. Scenes without `MathTex` render cleanly with zero LaTeX installation (axes and number lines automatically fall back from LaTeX tick labels when `pdflatex` is absent).
 
 ### Built-in Templates (`examples/templates/`)
@@ -142,28 +156,42 @@ All 8 templates include both pure-ASCII English overlays and Chinese variants:
 
 ## Manim Compatibility
 
-> **Important:** ManimStage targets **Manim Community Edition (`v0.18–v0.22`)** only.  
+> **Important:** ManimStage targets **2D Manim Community Edition (`v0.18–v0.22`)** only.  
 > It is **NOT compatible with `manimgl`** (3Blue1Brown's OpenGL fork).
 
 ---
 
-## Quick Start
+## Detailed Installation & Quick Start
 
-### Option 0: Standalone Desktop App (Recommended — Zero Setup)
+### Path 1: Online Playground (0-Second Browser Tryout)
 
-Download the prebuilt installer from **[GitHub Releases](../../releases)**:
+Build or deploy the zero-backend static bundle — runs 100% in the browser for 2D layout, live KaTeX preview, and `.py` codegen:
+
+```bash
+cd frontend
+npm install
+VITE_PLAYGROUND_MODE=true npm run build
+```
+
+Deploy `frontend/dist` to any static host, or enable GitHub Pages using [`.github/workflows/pages.yml`](.github/workflows/pages.yml) (uses `VITE_BASE_PATH`).
+
+### Path 2: Standalone Desktop App (Recommended for Local Video Rendering)
+
+Download the prebuilt installer from **[GitHub Releases](../../releases)** (built by [`.github/workflows/release.yml`](.github/workflows/release.yml)):
 
 - **Windows**: `ManimStage_*_x64-setup.exe` (NSIS installer, no admin privileges required)
 - **macOS (Apple Silicon)**: `ManimStage_*_aarch64.dmg`
 - **Linux**: `ManimStage_*_amd64.AppImage`
 
-Everything needed for local video rendering (**Python 3.12**, **Manim Community Edition**, and **FFmpeg**) is bundled inside the app—no terminal, no `pip`, and no system PATH configuration required.
+Everything needed for local video rendering (**Python 3.12**, **Manim Community Edition**, and **FFmpeg**) is bundled inside the app—no terminal, no `pip`, and no system `PATH` configuration required.
 
 - **Windows SmartScreen Note**: Because open-source releases are currently unsigned, Windows Defender SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** to proceed.
-- **Optional LaTeX / `MathTex` Formulas (TinyTeX)**: To keep the installer compact, LaTeX is not bundled upfront. All non-LaTeX scenes (`Text`, shapes, `Axes`, plots, `ValueTracker`) render immediately; whenever you want `MathTex` rendering, open **Env Doctor** (or click the prompt inside the formula inspector) and use **One-Click Install Math Engine (TinyTeX)** to download and configure TinyTeX automatically on demand.
+- **On-Demand LaTeX (`MathTex` / TinyTeX)**: To keep the installer compact, LaTeX is not bundled upfront. All non-LaTeX scenes render immediately; whenever you want `MathTex`, open **Env Doctor** (or click the prompt inside the formula inspector) and click **One-Click Install Math Engine (TinyTeX)**.
 - **Building the Windows Installer Locally**: With Rust (`x86_64-pc-windows-msvc`), Node.js 20+, and Python 3.12 installed, run `.\scripts\build_desktop.ps1`.
 
-### Prerequisites (Source / CLI Mode)
+### Path 3: Developer / CLI Install
+
+#### Prerequisites (Source / CLI Mode)
 
 - **Python 3.11+** (`requires-python >= 3.11`)
 - **Manim Community Edition (`v0.18–v0.22`)** (installed automatically by `pip install -e backend`)
@@ -171,17 +199,17 @@ Everything needed for local video rendering (**Python 3.12**, **Manim Community 
 - **LaTeX** *(optional)* — only needed for `MathTex` and LaTeX tick labels (`TeX Live` / `MiKTeX` on Windows, `MacTeX` on macOS, `TeX Live` on Linux)
 - **Node.js 20+ (LTS)** *(only needed for frontend development or building `frontend/dist`; single-port `manim-stage` serves prebuilt static assets with zero Node.js at runtime)*
 
-### Option 1: Dev Launchers (Hot Reload)
+#### Option A: Hot-Reload Dev Launchers
 
-- **Windows**: Double-click `start.bat` or run `.\scripts\dev.ps1`
+- **Windows**: Double-click [`start.bat`](start.bat) or run `.\scripts\dev.ps1`
 - **macOS / Linux**:
   ```bash
   chmod +x ./scripts/dev.sh && ./scripts/dev.sh
   ```
 
-The launchers prefer `uv` when available and fall back to `python -m venv` + `pip`. Open **http://127.0.0.1:5173** (API docs at `http://127.0.0.1:8765/docs`).
+The launchers prefer `uv` when available and fall back to `python -m venv` + `pip`. Open **http://127.0.0.1:5173** (API docs at `http://127.0.0.1:8765/api/docs`, also redirected from `/docs`).
 
-### Option 2: Single-Port CLI (`manim-stage`)
+#### Option B: Single-Port CLI (`manim-stage`)
 
 Build the frontend once, install the backend package, and serve everything from a single local port:
 
@@ -194,21 +222,12 @@ manim-stage
 
 Opens **http://127.0.0.1:8765** automatically (CLI flags: `--host`, `--port`, `--no-browser`, `--static-dir`).
 
-### Option 3: Static Online Playground Build (Zero Backend)
-
-```bash
-cd frontend
-npm install
-VITE_PLAYGROUND_MODE=true npm run build
-```
-
-Deploy `frontend/dist` to any static host (see [`.github/workflows/pages.yml`](.github/workflows/pages.yml) for GitHub Pages subpath deployment with `VITE_BASE_PATH`).
-
 ### Environment Variables
 
 | Variable | Purpose |
 | :--- | :--- |
 | `MANIM_STAGE_WORKDIR` | Override isolated pure-ASCII render/cache workdir (legacy `MANIM_STUDIO_WORKDIR` is still read as a fallback) |
+| `MANIM_STAGE_PORT` | Dynamic backend port exported by the CLI and Tauri desktop sidecar so CORS/CSRF origin checks follow custom ports |
 | `MANIM_STAGE_STATIC_DIR` | Override the built `frontend/dist` directory served by `manim-stage` |
 | `MANIM_STAGE_ALLOWED_ORIGINS` | Comma-separated extra localhost `Origin`s allowed by CORS / write-API guard |
 | `VITE_PLAYGROUND_MODE` | Set `true` at Vite build time to disable backend calls and run as a static Playground |
@@ -218,7 +237,7 @@ Deploy `frontend/dist` to any static host (see [`.github/workflows/pages.yml`](.
 
 ## Scope & Non-Goals
 
-ManimStage intentionally keeps a tight scope so the compiler and UI stay predictable and maintainable:
+ManimStage intentionally keeps a tight 2D scope so the compiler and UI stay predictable and maintainable:
 
 - **No 3D scenes or cameras** (`ThreeDScene`, 3D surfaces, or OpenGL / `manimgl` rendering)
 - **No AI / LLM prompt-to-Manim generation** inside the workbench
@@ -230,47 +249,49 @@ ManimStage intentionally keeps a tight scope so the compiler and UI stay predict
 
 ManimStage is a **local-first, single-user workstation tool** bound to `127.0.0.1:8765` by default—do not expose it to `0.0.0.0` or untrusted networks. Key protections:
 
-- **DNS Rebinding Defense**: `HostAllowlistMiddleware` (`backend/app/security.py`) rejects non-localhost `Host` headers (`400`).
-- **Write-API CSRF Guard**: `WriteApiGuardMiddleware` requires `X-ManimStage-Client: 1` and a strict localhost `Origin` match on `POST` / `DELETE` `/api/*` endpoints (`403`), plus `Content-Type: application/json` on `POST /api/render` (`415`).
+- **DNS Rebinding Defense**: `HostAllowlistMiddleware` (`backend/app/security.py`) rejects non-localhost `Host` headers (`400`) — even in the Tauri desktop app, `tauri.localhost` is allowed only as an `Origin`, never as a `Host`.
+- **Write-API CSRF Guard**: `WriteApiGuardMiddleware` requires `X-ManimStage-Client: 1` and a strict localhost / Tauri `Origin` match on `POST` / `DELETE` `/api/*` endpoints (`403`), plus `Content-Type: application/json` on `POST /api/render` (`415`).
 - **Whitelisted Expression Parser**: Function expressions in Scene JSON are parsed by a recursive-descent validator (`frontend/src/core/codegen/exprSanitizer.ts`) without `eval`.
 - **Honest Note on Free Code Edit**: Unlocking the optional **Free Code Edit** mode intentionally executes your locally edited Python script via `manim`—the same trust boundary as running `manim` in a terminal or running a local Jupyter notebook.
 
-Read the full policy in [SECURITY.md](SECURITY.md).
+Read the full policy in [`SECURITY.md`](SECURITY.md).
 
 ---
 
-## Architecture & Extensibility
+## Architecture & Contributor Docs
 
 ```mermaid
 flowchart LR
     subgraph Frontend["ManimStage Frontend (React + TypeScript + Vite)"]
-        Canvas["World-Space Canvas & KaTeX Preview"]
+        Canvas["2D World-Space Canvas & KaTeX Preview"]
         Store["Zustand + Immer + Zundo (Scene JSON IR)"]
-        Core["Pure TS Core Engine (14 Objects, 13 Animations, Sanitizer, Compiler)"]
-        Stage["Video Player, CodeMirror 6 & Timeline"]
+        Core["Pure TS Core Engine (14 2D Objects, 13 Animations, Validator, Sanitizer, Compiler)"]
+        Stage["Video Player, CodeMirror 6 & Storyboard"]
         Canvas <--> Store
         Store --> Core
         Core -->|"Clean .py + SourceMap + Diagnostics"| Stage
     end
 
-    subgraph Backend["Local Backend (FastAPI on 127.0.0.1:8765)"]
+    subgraph Backend["Local Backend (FastAPI on 127.0.0.1:8765 / dynamic sidecar port)"]
         Sec["Security Middleware (Host Allowlist + CSRF Guard)"]
         Pre["AST Preflight & Env Doctor"]
-        Mgr["Render Manager (SHA-256 Cache, SSE, Alpha Export)"]
+        Mgr["Render Manager (Dual-Lane Queue, SHA-256 Cache, +faststart, Self-Healing Retry, SSE)"]
         WorkDir["Pure-ASCII Workdir (cache, media, jobs)"]
         Sec --> Pre --> Mgr --> WorkDir
     end
 
-    Manim["Local Manim CE + FFmpeg + Optional LaTeX"]
+    Manim["Local Manim CE + FFmpeg + Optional LaTeX / TinyTeX"]
 
     Core -->|"POST /api/render"| Sec
     Mgr -->|"SSE Progress + MP4 / WebM / GIF / PNG"| Stage
     WorkDir <--> Manim
 ```
 
-- **Scene IR Schema (Draft 2020-12)**: [`schema/scene.v1.schema.json`](schema/scene.v1.schema.json)
-- **Contributing Guide**: [`CONTRIBUTING.md`](CONTRIBUTING.md)
-- **Add a New Manim Node (Registry Walkthrough)**: [`docs/contributing-a-node.md`](docs/contributing-a-node.md)
+- **5-Minute Contributor Code Tour**: [`docs/architecture.md`](docs/architecture.md)
+- **Contributing Guide & Local CI Checks**: [`CONTRIBUTING.md`](CONTRIBUTING.md)
+- **Add a New 2D Manim Node (Registry Walkthrough)**: [`docs/contributing-a-node.md`](docs/contributing-a-node.md)
+- **Scene IR v1.0 JSON Schema (Draft 2020-12)**: [`schema/scene.v1.schema.json`](schema/scene.v1.schema.json)
+- **Community & Competitive Pain-Point Audit**: [`docs/competitive-audit.md`](docs/competitive-audit.md)
 
 ---
 

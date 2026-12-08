@@ -155,7 +155,9 @@ def test_env_doctor_miktex_interactive_mode_warns(tmp_path: Path) -> None:
 
     res = doctor.check(refresh=True)
     assert res.tools.miktexAutoInstall.status == "warning"
-    assert res.tools.miktexAutoInstall.fixCommand == "initexmf --set-config-value [MPM]AutoInstall=1"
+    assert (
+        res.tools.miktexAutoInstall.fixCommand == "initexmf --set-config-value [MPM]AutoInstall=1"
+    )
 
 
 def test_env_doctor_non_ascii_workdir_blocks_latex(tmp_path: Path) -> None:

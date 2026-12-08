@@ -194,8 +194,12 @@ def test_build_augmented_path_prioritizes_bundled_ffmpeg_python_and_tinytex(
     augmented = config.build_augmented_path(str(system_dir))
     norm_parts = [os.path.normcase(os.path.normpath(p)) for p in augmented.split(os.pathsep)]
 
-    idx_env_ffmpeg = norm_parts.index(os.path.normcase(os.path.normpath(str(ffmpeg_env_dir.resolve()))))
-    idx_res_ffmpeg = norm_parts.index(os.path.normcase(os.path.normpath(str(res_ffmpeg_dir.resolve()))))
+    idx_env_ffmpeg = norm_parts.index(
+        os.path.normcase(os.path.normpath(str(ffmpeg_env_dir.resolve())))
+    )
+    idx_res_ffmpeg = norm_parts.index(
+        os.path.normcase(os.path.normpath(str(res_ffmpeg_dir.resolve())))
+    )
     idx_python = norm_parts.index(
         os.path.normcase(os.path.normpath(str(Path(config.sys.executable).resolve().parent)))
     )

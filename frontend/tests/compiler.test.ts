@@ -1086,4 +1086,38 @@ describe("compileScene", () => {
       expect(area.props.trackerId).toBe(t1.id);
     }
   });
+
+  it("emits a standalone square-pixel CLI resolution comment for non-16:9 scenes only when includeComments is true", () => {
+    const portraitDoc = createBaseDoc({
+      settings: {
+        sceneClassName: "PortraitDemo",
+        backgroundColor: "#0F172A",
+        aspectRatio: "9:16",
+      },
+    });
+    const withComments = compileScene(portraitDoc, { includeComments: true });
+    expect(withComments.code).toContain(
+      "# Portrait 9:16 (run standalone: manim -pql -r 480,854 scene.py PortraitDemo)",
+    );
+    expect(withComments.code).toContain("config.frame_width = 4.5");
+    expect(withComments.code).not.toContain("config.pixel_width");
+
+    const withoutComments = compileScene(portraitDoc, { includeComments: false });
+    expect(withoutComments.code).not.toContain("# Portrait 9:16");
+    expect(withoutComments.code).not.toMatch(/^\s*#/m);
+    expect(withoutComments.code).toContain("config.frame_width = 4.5");
+
+    const squareDoc = createBaseDoc({
+      settings: {
+        sceneClassName: "SquareDemo",
+        backgroundColor: "#0F172A",
+        aspectRatio: "1:1",
+      },
+    });
+    const squareCompiled = compileScene(squareDoc, { includeComments: true });
+    expect(squareCompiled.code).toContain(
+      "# Square 1:1 (run standalone: manim -pql -r 600,600 scene.py SquareDemo)",
+    );
+    expect(squareCompiled.code).not.toContain("config.pixel_width");
+  });
 });

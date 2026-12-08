@@ -36,7 +36,6 @@ export default defineConfig({
             "@codemirror/state",
             "@codemirror/language",
             "@codemirror/lang-python",
-            "@codemirror/theme-one-dark",
           ],
           "vendor-katex": ["katex"],
         },

@@ -1,6 +1,8 @@
 # Contributing to ManimStage
 
-Thank you for considering contributing to **ManimStage** (`v2.2.0`). Bug reports, new Manim CE Registry nodes, teaching templates, test improvements, and documentation fixes are all welcome.
+Thank you for considering contributing to **ManimStage** (`v2.2.0`). Bug reports, new 2D Manim CE Registry nodes, teaching templates, test improvements, and documentation fixes are all welcome.
+
+> **New to the codebase?** Start with the **[5-Minute Contributor Code Tour (`docs/architecture.md`)](docs/architecture.md)** for the directory map, Scene JSON → Manim render dataflow, Zustand store layout, runtime boundaries, and a *"Where to Change X"* entrypoints table.
 
 ---
 
@@ -62,27 +64,29 @@ npm install
 Run these checks locally before opening a PR (these mirror `.github/workflows/ci.yml`):
 
 ```bash
-# Frontend: Vitest unit & template suite, TypeScript typecheck, standard build, Playground build
+# Frontend: ESLint, Vitest unit & template suite, TypeScript typecheck, standard build, Playground build
 cd frontend
+npm run lint
 npm test
 npx tsc --noEmit
 npm run build
 VITE_PLAYGROUND_MODE=true npm run build
 
-# Backend: fast unit & security tests (does not require Manim/LaTeX)
+# Backend: Ruff lint & format checks + fast unit & security tests (does not require Manim/LaTeX)
 cd ../backend
+ruff check app tests
+ruff format --check app tests
 pytest tests --ignore=tests/test_integration_manim.py -v
 
 # Backend: full suite including live Manim CE rendering tests (requires local Manim + FFmpeg)
 pytest tests -v
-
-# Optional Python lint check
-ruff check app tests
 ```
 
 ---
 
 ## 4. Architecture & Coding Conventions
+
+See **[docs/architecture.md](docs/architecture.md)** for the full directory map, pipeline diagram, store overview, and runtime boundaries. Keep these invariants in mind when editing code:
 
 1. **Pure TypeScript Core Engine (`frontend/src/core/`)**
    - Keep `core/` completely free of React, DOM, and browser APIs so IR schemas, Registry descriptors, validator, expression sanitizer, and compiler run identically in Node/Vitest and the browser.
@@ -117,9 +121,9 @@ ruff check app tests
 
 ## 6. Pull Request Checklist
 
-- [ ] Scope matches ManimStage v2 (2D Manim CE `v0.18–v0.22`)
-- [ ] `cd frontend && npm test && npx tsc --noEmit && npm run build && VITE_PLAYGROUND_MODE=true npm run build` passes with zero errors
-- [ ] `cd backend && pytest tests -v` (or CI unit subset when Manim is unavailable) passes
+- [ ] Scope matches ManimStage v2 (strictly 2D Manim CE `v0.18–v0.22`)
+- [ ] `cd frontend && npm run lint && npm test && npx tsc --noEmit && npm run build && VITE_PLAYGROUND_MODE=true npm run build` passes with zero errors
+- [ ] `cd backend && ruff check app tests && ruff format --check app tests && pytest tests -v` (or CI unit subset when Manim is unavailable) passes
 - [ ] Bilingual `EN / 中文` labels are provided for any new UI, Registry, or diagnostic strings
 - [ ] Scene IR schema and example JSON files are updated in lockstep if IR fields changed
 - [ ] No leftover temporary render artifacts, cache files, or debug logs in `git status`

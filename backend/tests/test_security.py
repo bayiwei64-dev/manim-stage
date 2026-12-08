@@ -20,7 +20,13 @@ def test_host_allowlist_blocks_dns_rebinding(tmp_path: Path) -> None:
     app = create_app(work_dirs=dirs, env_doctor=_StubEnvDoctor(dirs))
 
     with TestClient(app) as client:
-        for ok_host in ("127.0.0.1:8765", "localhost:8765", "localhost:5173", "[::1]:8765", "testserver"):
+        for ok_host in (
+            "127.0.0.1:8765",
+            "localhost:8765",
+            "localhost:5173",
+            "[::1]:8765",
+            "testserver",
+        ):
             res = client.get("/api/health", headers={"Host": ok_host})
             assert res.status_code == 200, f"Expected 200 for Host={ok_host}, got {res.status_code}"
 
@@ -88,7 +94,9 @@ def test_single_port_spa_serving_and_api_404_json(tmp_path: Path) -> None:
     dirs = ensure_work_dirs(tmp_path / "work_spa")
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
-    (dist / "index.html").write_text("<!doctype html><html><body>ManimStage SPA</body></html>", encoding="utf-8")
+    (dist / "index.html").write_text(
+        "<!doctype html><html><body>ManimStage SPA</body></html>", encoding="utf-8"
+    )
     (dist / "assets" / "bundle.js").write_text("console.log('manim-stage');", encoding="utf-8")
 
     app = create_app(work_dirs=dirs, env_doctor=_StubEnvDoctor(dirs), static_dir=dist)
@@ -216,7 +224,9 @@ def test_cli_sets_dynamic_port_and_runs_without_static_dir(monkeypatch, tmp_path
     empty_dir.mkdir()
     monkeypatch.setenv("MANIM_STAGE_STATIC_DIR", str(empty_dir))
 
-    cli.main(["--host", "127.0.0.1", "--port", "19876", "--no-browser", "--static-dir", str(empty_dir)])
+    cli.main(
+        ["--host", "127.0.0.1", "--port", "19876", "--no-browser", "--static-dir", str(empty_dir)]
+    )
 
     assert captured["host"] == "127.0.0.1"
     assert captured["port"] == 19876

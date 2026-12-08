@@ -4,15 +4,12 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  Download,
   FolderCheck,
   HardDrive,
   Info,
-  Loader2,
   RefreshCw,
   ServerCrash,
   ShieldCheck,
-  Sparkles,
   Terminal,
   Trash2,
   X,
@@ -33,6 +30,7 @@ import {
   type ToolStatus,
 } from "../../services/api";
 import { Button, IconButton } from "../common";
+import { EnvDoctorTinyTexCard } from "./EnvDoctorTinyTexCard";
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
@@ -293,15 +291,6 @@ export const EnvDoctorModal: React.FC = () => {
           tinyTexIsRunning)
     );
 
-  const tinyTexStageLabel =
-    tinyTexStatus?.state === "downloading"
-      ? t("tinytexStageDownloading")
-      : tinyTexStatus?.state === "extracting"
-      ? t("tinytexStageExtracting")
-      : tinyTexStatus?.state === "configuring"
-      ? t("tinytexStageConfiguring")
-      : "";
-
   return (
     <div
       className="fixed inset-0 z-modal flex items-center justify-center bg-[rgba(43,37,64,0.22)] backdrop-blur-[2px] p-4"
@@ -393,154 +382,17 @@ export const EnvDoctorModal: React.FC = () => {
 
           {/* One-Click TinyTeX Math Formula Engine Installer */}
           {showTinyTexCard && (
-            <div
-              ref={tinyTexCardRef}
-              className={`rounded-ms-md border-[1.5px] p-4 space-y-3 transition-all ${
-                tinyTexStatus?.state === "installed" && tinyTexJustInstalled
-                  ? "border-mint/45 bg-mint-50"
-                  : tinyTexStatus?.state === "error"
-                  ? "border-rose2/45 bg-rose2-50"
-                  : envModalFocus === "tinytex" ||
-                    envModalFocus === "tinytex-install"
-                  ? "border-primary bg-primary-25 shadow-[0_0_0_3px_#EFEBFF]"
-                  : "border-primary-ring bg-primary-25/85"
-              }`}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-start gap-2.5 min-w-0">
-                  <div
-                    className={`w-8 h-8 rounded-ms-sm grid place-items-center shrink-0 mt-0.5 ${
-                      tinyTexStatus?.state === "installed" &&
-                      tinyTexJustInstalled
-                        ? "bg-mint/20 text-mint-700"
-                        : tinyTexStatus?.state === "error"
-                        ? "bg-rose2/20 text-rose2-700"
-                        : "bg-primary-50 text-primary-600"
-                    }`}
-                  >
-                    {tinyTexStatus?.state === "installed" &&
-                    tinyTexJustInstalled ? (
-                      <CheckCircle2 className="w-4 h-4" />
-                    ) : tinyTexIsRunning ? (
-                      <Loader2 className="w-4 h-4 ms-spin" />
-                    ) : tinyTexStatus?.state === "error" ? (
-                      <AlertTriangle className="w-4 h-4" />
-                    ) : (
-                      <Sparkles className="w-4 h-4" />
-                    )}
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <div
-                      className={`text-[14px] font-bold ${
-                        tinyTexStatus?.state === "installed" &&
-                        tinyTexJustInstalled
-                          ? "text-mint-700"
-                          : tinyTexStatus?.state === "error"
-                          ? "text-rose2-700"
-                          : "text-primary-700"
-                      }`}
-                    >
-                      {tinyTexStatus?.state === "installed" &&
-                      tinyTexJustInstalled
-                        ? t("tinytexInstalledTitle")
-                        : t("tinytexCardTitle")}
-                    </div>
-                    <p className="text-[12.5px] text-ms-ink/80 leading-relaxed">
-                      {tinyTexStatus?.state === "installed" &&
-                      tinyTexJustInstalled
-                        ? t("tinytexInstalledDesc")
-                        : tinyTexIsRunning
-                        ? tinyTexStatus?.message || tinyTexStageLabel
-                        : t("tinytexCardDesc")}
-                    </p>
-                  </div>
-                </div>
-
-                {tinyTexIsRunning && tinyTexStatus && (
-                  <span className="shrink-0 font-mono text-[13px] font-bold text-primary-700 tabular-nums bg-ms-surface border border-primary-ring px-2.5 py-0.5 rounded-full">
-                    {Math.round(tinyTexStatus.progress)}%
-                  </span>
-                )}
-              </div>
-
-              {/* Live progress bar during install */}
-              {tinyTexIsRunning && tinyTexStatus && (
-                <div className="space-y-1.5">
-                  <div className="w-full h-2.5 rounded-full bg-ms-surface border border-primary-ring/60 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-ms-cta transition-[width] duration-300 ease-out"
-                      style={{
-                        width: `${Math.max(
-                          4,
-                          Math.min(100, Math.round(tinyTexStatus.progress))
-                        )}%`,
-                      }}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between gap-2 text-[11.5px] text-ms-muted">
-                    <span className="truncate font-medium">
-                      {tinyTexStageLabel}
-                      {tinyTexStatus.stage &&
-                      tinyTexStatus.stage !== tinyTexStageLabel
-                        ? ` · ${tinyTexStatus.stage}`
-                        : ""}
-                    </span>
-                    <Button
-                      variant="line"
-                      size="sm"
-                      disabled={tinyTexCancelling}
-                      loading={tinyTexCancelling}
-                      onClick={() => void handleCancelTinyTexInstall()}
-                      className="h-7 px-2.5 text-[12px]"
-                    >
-                      {tinyTexCancelling
-                        ? t("tinytexCancelling")
-                        : t("tinytexCancelBtn")}
-                    </Button>
-                  </div>
-                </div>
-              )}
-
-              {/* Error banner */}
-              {tinyTexStatus?.state === "error" && (
-                <div className="rounded-ms-sm bg-ms-surface/85 border border-rose2/35 px-3 py-2 text-[12px] font-mono text-rose2-700 break-words leading-relaxed">
-                  {tinyTexStatus.error || tinyTexStatus.message}
-                </div>
-              )}
-
-              {/* Install directory readout */}
-              {tinyTexStatus?.installDir && (
-                <div className="text-[11.5px] font-mono text-ms-faint truncate">
-                  {t("tinytexInstallPath")} {tinyTexStatus.installDir}
-                </div>
-              )}
-
-              {/* Action CTA when idle or error */}
-              {!tinyTexIsRunning &&
-                !(
-                  tinyTexStatus?.state === "installed" && tinyTexJustInstalled
-                ) && (
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <Button
-                      variant="primary"
-                      size="sm"
-                      loading={tinyTexStarting}
-                      icon={
-                        tinyTexStatus?.state === "error" ? (
-                          <RefreshCw className="w-3.5 h-3.5" />
-                        ) : (
-                          <Download className="w-3.5 h-3.5" />
-                        )
-                      }
-                      onClick={() => void handleStartTinyTexInstall()}
-                    >
-                      {tinyTexStatus?.state === "error"
-                        ? t("tinytexRetryBtn")
-                        : t("tinytexInstallBtn")}
-                    </Button>
-                  </div>
-                )}
-            </div>
+            <EnvDoctorTinyTexCard
+              cardRef={tinyTexCardRef}
+              envModalFocus={envModalFocus}
+              tinyTexStatus={tinyTexStatus}
+              tinyTexIsRunning={tinyTexIsRunning}
+              tinyTexJustInstalled={tinyTexJustInstalled}
+              tinyTexStarting={tinyTexStarting}
+              tinyTexCancelling={tinyTexCancelling}
+              onStartInstall={() => void handleStartTinyTexInstall()}
+              onCancelInstall={() => void handleCancelTinyTexInstall()}
+            />
           )}
 
           {/* ASCII Workdir Verification */}

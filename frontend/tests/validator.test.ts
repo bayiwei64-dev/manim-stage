@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { compileScene, parseSceneDocument, validateScene } from "../src/core";
+import {
+  compileScene,
+  findUnsafeIsolatedSubstrings,
+  parseSceneDocument,
+  validateScene,
+} from "../src/core";
 import type { SceneDocument } from "../src/core";
 
 function makeDoc(overrides?: Partial<SceneDocument>): SceneDocument {
@@ -442,5 +447,192 @@ describe("validateScene & lifecycle state machine", () => {
     for (const diag of result.diagnostics) {
       expect(diag.messageEn && diag.messageEn.length > 0).toBe(true);
     }
+  });
+
+  it("warns on CJK/non-ASCII in MathTex, unsafe substringsToIsolate, and empty TransformMatchingTex overlap", () => {
+    const unsafe = findUnsafeIsolatedSubstrings("\\sin(x) + \\frac{1}{2}", [
+      "i",
+      "\\frac",
+      "{x",
+      "x",
+    ]);
+    expect(unsafe).toEqual([
+      { token: "i", reason: "command_collision" },
+      { token: "\\frac", reason: "argument_command" },
+      { token: "{x", reason: "unbalanced" },
+    ]);
+
+    // Safe tokens (like pythagoreanProof) produce 0 issues
+    expect(
+      findUnsafeIsolatedSubstrings("a^{2} + b^{2} = c^{2}", ["a", "b", "c", "="]),
+    ).toEqual([]);
+
+    const doc = makeDoc({
+      objects: [
+        {
+          id: "eq_cjk",
+          name: "CJK Formula",
+          varName: "eq_cjk",
+          type: "math_tex",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: {
+            latex: "\\text{面积} = a^2",
+            fontSize: 48,
+            substringsToIsolate: [],
+          },
+        },
+        {
+          id: "eq_unsafe",
+          name: "Unsafe Isolate",
+          varName: "eq_unsafe",
+          type: "math_tex",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: {
+            latex: "\\sin(x) + \\frac{1}{2}",
+            fontSize: 48,
+            substringsToIsolate: ["i", "\\frac", "{x"],
+          },
+        },
+        {
+          id: "eq_clean_a",
+          name: "Clean A",
+          varName: "eq_clean_a",
+          type: "math_tex",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: {
+            latex: "a^{2} + b^{2} = c^{2}",
+            fontSize: 48,
+            substringsToIsolate: [],
+          },
+        },
+        {
+          id: "eq_clean_b",
+          name: "Clean B",
+          varName: "eq_clean_b",
+          type: "math_tex",
+          style: { color: "#FFFFFF", opacity: 1 },
+          props: {
+            latex: "c^{2} = a^{2} + b^{2}",
+            fontSize: 48,
+            substringsToIsolate: [],
+          },
+        },
+      ],
+      timeline: [
+        {
+          id: "s1",
+          kind: "play",
+          actions: [
+            { id: "a1", objectId: "eq_clean_a", type: "write", runTime: 1, easing: "smooth", params: {} },
+          ],
+        },
+        {
+          id: "s2",
+          kind: "play",
+          actions: [
+            {
+              id: "a2",
+              objectId: "eq_clean_a",
+              type: "transform_matching_tex",
+              runTime: 1,
+              easing: "smooth",
+              params: { toObjectId: "eq_clean_b" },
+            },
+          ],
+        },
+      ],
+    });
+
+    const result = validateScene(doc);
+    const cjkDiags = result.diagnostics.filter((d) => d.code === "NON_ASCII_IN_MATHTEX");
+    expect(cjkDiags).toHaveLength(1);
+    expect(cjkDiags[0].nodeId).toBe("eq_cjk");
+    expect(cjkDiags[0].severity).toBe("warning");
+    expect(cjkDiags[0].messageEn).toContain("pdflatex");
+
+    const unsafeDiags = result.diagnostics.filter(
+      (d) => d.code === "UNSAFE_ISOLATE_SUBSTRING",
+    );
+    expect(unsafeDiags).toHaveLength(1);
+    expect(unsafeDiags[0].nodeId).toBe("eq_unsafe");
+    expect(unsafeDiags[0].severity).toBe("warning");
+
+    const emptyIsoDiags = result.diagnostics.filter(
+      (d) => d.code === "EMPTY_TRANSFORM_MATCH_ISOLATION",
+    );
+    expect(emptyIsoDiags).toHaveLength(1);
+    expect(emptyIsoDiags[0].severity).toBe("warning");
+  });
+
+  it("warns OBJECT_OUT_OF_FRAME when coordinates, axes lengths, or static segments exceed active aspectRatio bounds", () => {
+    const circleAt45 = {
+      id: "c1",
+      name: "Circle",
+      varName: "circle_1",
+      type: "circle" as const,
+      placement: { mode: "coordinates" as const, x: 4.5, y: 0 },
+      style: { color: "#38BDF8", opacity: 1 },
+      props: { radius: 0.8, fillOpacity: 0.2, strokeWidth: 4 },
+    };
+
+    const portraitDoc = makeDoc({
+      settings: {
+        sceneClassName: "PortraitTest",
+        backgroundColor: "#0F172A",
+        aspectRatio: "9:16",
+      },
+      objects: [
+        circleAt45,
+        {
+          id: "ax_wide",
+          name: "Wide Axes",
+          varName: "axes_1",
+          type: "axes",
+          style: { color: "#94A3B8", opacity: 1 },
+          props: {
+            xRange: [-3, 3, 1],
+            yRange: [-2, 2, 1],
+            xLength: 8,
+            yLength: 4,
+            tips: true,
+            includeNumbers: false,
+          },
+        },
+        {
+          id: "arr_off",
+          name: "Offscreen Arrow",
+          varName: "arrow_1",
+          type: "arrow",
+          style: { color: "#FACC15", opacity: 1 },
+          props: { start: [3.2, 0], end: [4.2, 1], buff: 0, strokeWidth: 4 },
+        },
+      ],
+    });
+
+    const portraitOutOfFrame = validateScene(portraitDoc).diagnostics.filter(
+      (d) => d.code === "OBJECT_OUT_OF_FRAME",
+    );
+    expect(portraitOutOfFrame.map((d) => d.nodeId).sort()).toEqual([
+      "arr_off",
+      "ax_wide",
+      "c1",
+    ]);
+    for (const d of portraitOutOfFrame) {
+      expect(d.severity).toBe("warning");
+      expect(d.messageEn && d.messageEn.length > 0).toBe(true);
+    }
+
+    const landscapeDoc = makeDoc({
+      settings: {
+        sceneClassName: "LandscapeTest",
+        backgroundColor: "#0F172A",
+        aspectRatio: "16:9",
+      },
+      objects: [circleAt45],
+    });
+    const landscapeOutOfFrame = validateScene(landscapeDoc).diagnostics.filter(
+      (d) => d.code === "OBJECT_OUT_OF_FRAME",
+    );
+    expect(landscapeOutOfFrame).toHaveLength(0);
   });
 });

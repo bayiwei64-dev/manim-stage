@@ -337,3 +337,59 @@ export function autoIsolateLatexTokens(
 
   return selected;
 }
+
+export interface UnsafeIsolatedSubstring {
+  token: string;
+  reason: "unbalanced" | "argument_command" | "command_collision";
+}
+
+/**
+ * Checks user-supplied `substringsToIsolate` entries for patterns that reliably
+ * break `pdflatex` when Manim splits a `MathTex` string into submobjects:
+ * 1. Unbalanced `{}` or `()` delimiters (`"unbalanced"`).
+ * 2. Bare argument-taking LaTeX commands like `\frac` or `\sqrt` (`"argument_command"`).
+ * 3. Pure ASCII letter tokens that appear inside a `\command` name present in `latex`
+ *    (e.g., isolating `"i"` when `\sin` or `\pi` is used -> `"command_collision"`).
+ */
+export function findUnsafeIsolatedSubstrings(
+  latex: string,
+  substrings: string[],
+): UnsafeIsolatedSubstring[] {
+  if (!substrings.length) {
+    return [];
+  }
+
+  const cmdNames = extractCommandNames(latex);
+  const issues: UnsafeIsolatedSubstring[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of substrings) {
+    const tok = raw.trim();
+    if (!tok || seen.has(tok)) {
+      continue;
+    }
+    seen.add(tok);
+
+    if (!isBalanced(tok)) {
+      issues.push({ token: tok, reason: "unbalanced" });
+      continue;
+    }
+
+    const cmdMatch = /^\\([A-Za-z]+)$/.exec(tok);
+    if (cmdMatch && ARGUMENT_TAKING_COMMANDS.has(cmdMatch[1])) {
+      issues.push({ token: tok, reason: "argument_command" });
+      continue;
+    }
+
+    if (/^[A-Za-z]+$/.test(tok)) {
+      for (const cmd of cmdNames) {
+        if (cmd.includes(tok)) {
+          issues.push({ token: tok, reason: "command_collision" });
+          break;
+        }
+      }
+    }
+  }
+
+  return issues;
+}

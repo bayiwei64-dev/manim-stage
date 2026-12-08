@@ -1,5 +1,6 @@
 use serde::Serialize;
 use std::collections::VecDeque;
+#[cfg(windows)]
 use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
@@ -66,6 +67,13 @@ struct RuntimePaths {
     ffmpeg_bin_dir: PathBuf,
 }
 
+// Windows Job Object wrapper enforcing OS-level teardown of the Python sidecar tree.
+//
+// Why this exists alongside explicit `ProcessGuard::terminate`: if the Tauri desktop app
+// crashes or is force-killed via Task Manager, neither `Drop` nor `RunEvent::Exit` runs.
+// Assigning the sidecar to a Job Object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` lets the
+// Windows kernel automatically terminate the Python backend and any Manim/FFmpeg/pdflatex
+// descendants the instant our process handle table is closed.
 #[cfg(windows)]
 struct WinJobHandle {
     raw: windows_sys::Win32::Foundation::HANDLE,
@@ -144,6 +152,8 @@ impl Drop for WinJobHandle {
     }
 }
 
+// Owns the active sidecar child handle and guarantees process-tree cleanup on shutdown,
+// restart, or abnormal unwind via Drop.
 struct ProcessGuard {
     child: Option<Child>,
     #[cfg(windows)]
@@ -157,7 +167,8 @@ impl ProcessGuard {
 
             #[cfg(windows)]
             {
-                // Explicitly kill the entire process tree (python + any manim/ffmpeg children)
+                // Run `taskkill /F /T` first so Manim/FFmpeg/pdflatex child processes exit
+                // immediately and release workdir file handles before we reap the parent.
                 let _ = Command::new("taskkill")
                     .args(["/F", "/T", "/PID", &pid.to_string()])
                     .stdin(Stdio::null())
@@ -171,6 +182,9 @@ impl ProcessGuard {
 
             #[cfg(unix)]
             {
+                // Signal the negative PGID (created via `setpgid(0, 0)` in `pre_exec`) so
+                // every descendant in the sidecar's process group receives SIGTERM, then
+                // escalate to SIGKILL after 1.5s to prevent orphaned render workers.
                 let pgid = -(pid as libc::pid_t);
                 unsafe {
                     libc::kill(pgid, libc::SIGTERM);
@@ -300,6 +314,8 @@ impl BackendState {
         .stderr(Stdio::piped())
         .env_remove("PYTHONHOME")
         .env_remove("VIRTUAL_ENV")
+        // Export MANIM_STAGE_PORT so the Python backend's dynamic CORS / Origin allowlist
+        // trusts this exact loopback port even when pick_port() falls back from 8765.
         .env("MANIM_STAGE_PORT", port.to_string())
         .env("MANIM_STAGE_RESOURCE_DIR", &runtime.resource_base)
         .env("MANIM_STAGE_FFMPEG_DIR", &runtime.ffmpeg_bin_dir)
@@ -480,6 +496,9 @@ fn spawn_log_drainer<R: Read + Send + 'static>(reader: R, logs: Arc<Mutex<VecDeq
     });
 }
 
+// Prefer DEFAULT_PORT (8765) for predictable local diagnostics, but fall back to an
+// OS-assigned ephemeral loopback port (port 0) if 8765 is already occupied (e.g. by a
+// running `start.bat` or `manim-stage` CLI session) so the desktop app never fails to boot.
 fn pick_port() -> io::Result<u16> {
     if let Ok(listener) = TcpListener::bind(("127.0.0.1", DEFAULT_PORT)) {
         drop(listener);
@@ -624,10 +643,6 @@ fn strip_verbatim_prefix(path: &Path) -> PathBuf {
                 return PathBuf::from(stripped);
             }
         }
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = OsString::new();
     }
     path.to_path_buf()
 }

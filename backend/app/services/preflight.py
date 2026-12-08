@@ -40,7 +40,7 @@ def detect_latex_usage_in_ast(tree: ast.AST) -> bool:
             return True
         if isinstance(node, ast.Dict):
             keys_map: dict[str, ast.AST] = {}
-            for k, v in zip(node.keys, node.values):
+            for k, v in zip(node.keys, node.values, strict=True):
                 if isinstance(k, ast.Constant) and isinstance(k.value, str):
                     keys_map[k.value] = v
             inc = keys_map.get("include_numbers")
@@ -199,9 +199,7 @@ def preflight_check(
             or not env_status.tools.ffmpeg.path
         ):
             missing.append("FFmpeg")
-        missing_str = (
-            ", ".join(missing) if missing else tr(lang, "core dependencies", "基础依赖")
-        )
+        missing_str = ", ".join(missing) if missing else tr(lang, "core dependencies", "基础依赖")
         return RenderError(
             category="env",
             lineNumber=None,

@@ -7,27 +7,6 @@ import {
 } from "../../core";
 
 /**
- * Legacy dark-theme badge color map retained for backward compatibility with
- * TimelinePanel until Phase 10 cleanup (§5.24).
- */
-export const ANIM_BADGE_CLASSES: Record<AnimationType, string> = {
-  write: "text-sky-300 bg-sky-500/15 border-sky-400/25",
-  create: "text-sky-300 bg-sky-500/15 border-sky-400/25",
-  fade_in: "text-emerald-300 bg-emerald-500/15 border-emerald-400/25",
-  grow_from_center: "text-emerald-300 bg-emerald-500/15 border-emerald-400/25",
-  transform_matching_tex:
-    "text-violet-300 bg-violet-500/15 border-violet-400/30",
-  indicate: "text-amber-300 bg-amber-500/15 border-amber-400/30",
-  circumscribe: "text-amber-300 bg-amber-500/15 border-amber-400/30",
-  move_to: "text-cyan-300 bg-cyan-500/15 border-cyan-400/25",
-  shift: "text-cyan-300 bg-cyan-500/15 border-cyan-400/25",
-  scale: "text-indigo-300 bg-indigo-500/15 border-indigo-400/30",
-  set_color: "text-fuchsia-300 bg-fuchsia-500/15 border-fuchsia-400/30",
-  set_value: "text-purple-200 bg-purple-500/20 border-purple-400/40",
-  fade_out: "text-rose-300 bg-rose-500/15 border-rose-400/30",
-};
-
-/**
  * Concept A light-theme pastel badge styling (WCAG AA contrast per §8.1).
  */
 export const ANIM_LIGHT_BADGE_CLASSES: Record<AnimationType, string> = {
@@ -63,18 +42,6 @@ export function getCompatibleAnimsForObject(
     if (!a.allowedObjectTypes) return true;
     return a.allowedObjectTypes.includes(target.type);
   });
-}
-
-/** Convenience lookup by objectId against a list or Map of objects. */
-export function getCompatibleAnimsById(
-  objects: ReadonlyArray<SceneObject> | ReadonlyMap<string, SceneObject>,
-  objectId: string
-): AnimationDescriptor[] {
-  const target =
-    objects instanceof Map
-      ? objects.get(objectId)
-      : (objects as ReadonlyArray<SceneObject>).find((o) => o.id === objectId);
-  return getCompatibleAnimsForObject(target);
 }
 
 /** Returns the default animation type to pre-select for a given object. */

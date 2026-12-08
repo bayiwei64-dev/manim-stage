@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from app.config import ensure_work_dirs
 from app.main import create_app
 from app.services.render_manager import RenderManager
-from tests.test_render_manager import _StubEnvDoctor, _make_fake_manim_popen
+from tests.test_render_manager import _make_fake_manim_popen, _StubEnvDoctor
 
 _WRITE_HEADERS = {"X-ManimStage-Client": "1"}
 

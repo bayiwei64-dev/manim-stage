@@ -219,22 +219,7 @@ input[type="range"].ms-slider::-moz-range-thumb {
   cursor: pointer;
 }
 
-/* Smooth pane resize grips */
-.studio-resizer-x {
-  width: 4px;
-  flex-shrink: 0;
-  cursor: col-resize;
-  background: transparent;
-  transition: background-color 0.15s ease;
-  position: relative;
-  z-index: 20;
-}
-
-.studio-resizer-x:hover,
-.studio-resizer-x.studio-resizer-active {
-  background: rgba(124, 108, 242, 0.45);
-}
-
+/* Smooth pane resize grip */
 .studio-resizer-y {
   height: 4px;
   flex-shrink: 0;

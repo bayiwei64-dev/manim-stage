@@ -29,6 +29,9 @@ pub fn run() {
             setup_state.start(resource_dir);
             Ok(())
         })
+        // Hook shutdown on both WindowEvent::Destroyed and RunEvent::Exit/ExitRequested:
+        // shutdown() is idempotent and ensures the Python sidecar is reaped promptly
+        // whether the user closes the main window or terminates via Cmd+Q / OS tray menu.
         .on_window_event(move |_window, event| {
             if matches!(event, WindowEvent::Destroyed) {
                 window_state.shutdown();

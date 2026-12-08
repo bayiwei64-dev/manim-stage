@@ -15,9 +15,7 @@ _LOG_FILE_RE = re.compile(
 )
 _TEX_LINE_CTX_RE = re.compile(r"^l\.(\d+)\s*(.*)$")
 _MISSING_STY_RE = re.compile(r"File\s+[`']([^`']+\.sty)['`]\s+not\s+found", re.IGNORECASE)
-_TRACEBACK_EXC_RE = re.compile(
-    r"^([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception)):\s*(.*)$"
-)
+_TRACEBACK_EXC_RE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception)):\s*(.*)$")
 
 _MAX_RAW_LOG_CHARS = 16_000
 
@@ -55,12 +53,16 @@ def _unwrap_rich_box_lines(clean_log: str) -> str:
         stripped = raw.strip()
         if stripped.startswith("│") and stripped.endswith("│") and len(stripped) >= 2:
             inner = stripped[1:-1].strip()
-            if unwrapped and inner and (
-                inner.startswith(":")
-                or (
-                    unwrapped[-1].endswith(("\\", "/"))
-                    and not inner.startswith(">")
-                    and not re.match(r"^\d+\s", inner)
+            if (
+                unwrapped
+                and inner
+                and (
+                    inner.startswith(":")
+                    or (
+                        unwrapped[-1].endswith(("\\", "/"))
+                        and not inner.startswith(">")
+                        and not re.match(r"^\d+\s", inner)
+                    )
                 )
             ):
                 unwrapped[-1] = unwrapped[-1] + inner
@@ -133,7 +135,25 @@ def _build_latex_error(
     lower_bang = (bang_line or "").lower()
     lower_excerpt = tex_excerpt.lower()
 
-    if "undefined control sequence" in lower_bang:
+    if (
+        "package inputenc error" in lower_bang
+        or "unicode character" in lower_bang
+        or "invalid utf-8" in lower_bang
+        or "package inputenc error" in lower_excerpt
+        or "unicode character" in lower_excerpt
+        or "invalid utf-8" in lower_excerpt
+    ):
+        title = tr(
+            lang,
+            "Unsupported Unicode or CJK characters in MathTex",
+            "MathTex 公式包含不支持的中文或 Unicode 字符",
+        )
+        suggestion = tr(
+            lang,
+            "pdflatex cannot compile CJK or non-ASCII text inside MathTex; use a Text block for Chinese/Unicode labels and keep MathTex formulas pure ASCII LaTeX.",
+            "pdflatex 不支持在 MathTex 中直接编译中文或非 ASCII 字符；请改用「文字 (Text)」积木显示中文标签，MathTex 公式仅保留纯英文 LaTeX 语法。",
+        )
+    elif "undefined control sequence" in lower_bang:
         title = tr(lang, "Undefined LaTeX command", "LaTeX 公式包含未定义命令")
         suggestion = tr(
             lang,
@@ -294,7 +314,9 @@ def parse_render_error(
             pass
         if bang_line is None:
             bang_line, context_line, tex_excerpt = extract_tex_log_error(clean_log)
-        return _build_latex_error(bang_line, context_line, tex_excerpt, line_number, clean_log, lang)
+        return _build_latex_error(
+            bang_line, context_line, tex_excerpt, line_number, clean_log, lang
+        )
 
     lower_log = clean_log.lower()
     if (
@@ -303,10 +325,16 @@ def parse_render_error(
         or ("dvisvgm" in lower_log and "error" in lower_log)
     ):
         bang_line, context_line, tex_excerpt = extract_tex_log_error(clean_log)
-        return _build_latex_error(bang_line, context_line, tex_excerpt, line_number, clean_log, lang)
+        return _build_latex_error(
+            bang_line, context_line, tex_excerpt, line_number, clean_log, lang
+        )
 
     # 4. Missing external tool (FileNotFoundError / WinError 2)
-    if "filenotfounderror" in lower_log or "winerror 2" in lower_log or "is not recognized" in lower_log:
+    if (
+        "filenotfounderror" in lower_log
+        or "winerror 2" in lower_log
+        or "is not recognized" in lower_log
+    ):
         for tool_key, label, fix_en, fix_zh in (
             (
                 "ffmpeg",
@@ -337,7 +365,9 @@ def parse_render_error(
                 return RenderError(
                     category="env",
                     lineNumber=line_number,
-                    title=tr(lang, f"Required tool not found: {label}", f"系统找不到必需工具：{label}"),
+                    title=tr(
+                        lang, f"Required tool not found: {label}", f"系统找不到必需工具：{label}"
+                    ),
                     detail=tr(
                         lang,
                         f"Manim failed to invoke `{tool_key}` (FileNotFoundError).",
@@ -346,6 +376,34 @@ def parse_render_error(
                     suggestion=tr(lang, fix_en, fix_zh),
                     rawLog=_trim_raw_log(clean_log, lang=lang),
                 )
+
+    # 4b. Corrupted Manim partial_movie_files / PyAV container read error
+    if (
+        "invaliddataerror" in lower_log
+        or "invalid data found when processing input" in lower_log
+        or "moov atom not found" in lower_log
+        or ("partial_movie_files" in lower_log and "error" in lower_log)
+    ):
+        return RenderError(
+            category="runtime",
+            lineNumber=line_number,
+            title=tr(
+                lang,
+                "Corrupted Manim partial movie cache",
+                "Manim 局部渲染缓存损坏",
+            ),
+            detail=tr(
+                lang,
+                "Manim failed to read a truncated or corrupted file in partial_movie_files (InvalidDataError).",
+                "Manim 读取 partial_movie_files 中的局部视频缓存失败（可能因上次渲染中途被中断导致文件损坏）。",
+            ),
+            suggestion=tr(
+                lang,
+                "Enable 'Bypass Cache' for a clean rebuild, or open Env Doctor and click 'Clear Cache' to purge stale partial files.",
+                "请开启「跳过缓存」重新渲染，或在顶部「环境体检」中点击「清理缓存」以清除损坏的局部视频文件。",
+            ),
+            rawLog=_trim_raw_log(clean_log, lang=lang),
+        )
 
     # 5. Extract final Python exception type & message
     exc_type: str | None = None
@@ -405,7 +463,9 @@ def parse_render_error(
             return RenderError(
                 category="runtime",
                 lineNumber=line_number,
-                title=tr(lang, "Invalid math domain or numeric range", "数学函数定义域或数值范围无效"),
+                title=tr(
+                    lang, "Invalid math domain or numeric range", "数学函数定义域或数值范围无效"
+                ),
                 detail=f"ValueError: {exc_msg}",
                 suggestion=tr(
                     lang,
@@ -471,7 +531,11 @@ def parse_render_error(
             f"Manim 进程异常退出（退出码 {return_code}）",
         )
     )
-    category = "runtime" if ("traceback (most recent call last)" in lower_log or line_number) else "unknown"
+    category = (
+        "runtime"
+        if ("traceback (most recent call last)" in lower_log or line_number)
+        else "unknown"
+    )
     return RenderError(
         category=category,
         lineNumber=line_number,

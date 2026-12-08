@@ -116,3 +116,42 @@ def test_media_all_four_formats_and_cache_stats_and_clear(tmp_path: Path) -> Non
         assert after["count"] == 0
         assert after["totalBytes"] == 0
         assert (dirs.cache_dir / ".tmp_inflight.webm").is_file()
+
+
+def test_clear_cache_also_purges_partial_movie_scratch_files(tmp_path: Path) -> None:
+    dirs = ensure_work_dirs(tmp_path / "work_scratch_purge")
+    cached_payload = b"\x00\x00\x00\x18ftypmp42" + b"A" * 120
+    scratch_payload = b"PARTIAL_MOVIE_CHUNK" * 20
+
+    cached_file = dirs.cache_dir / f"{'e' * 32}.mp4"
+    cached_file.write_bytes(cached_payload)
+
+    partial_file = (
+        dirs.media_dir / "videos" / "scene" / "480p15" / "partial_movie_files" / "Demo" / "123.mp4"
+    )
+    partial_file.parent.mkdir(parents=True, exist_ok=True)
+    partial_file.write_bytes(scratch_payload)
+
+    tex_keep = dirs.media_dir / "Tex" / "formula.svg"
+    tex_keep.parent.mkdir(parents=True, exist_ok=True)
+    tex_keep.write_text("<svg/>", encoding="utf-8")
+
+    expected_total = len(cached_payload) + len(scratch_payload)
+    app = create_app(work_dirs=dirs)
+    with TestClient(app) as client:
+        stats = client.get("/api/media/cache/stats").json()
+        assert stats["count"] == 1
+        assert stats["totalBytes"] == expected_total
+
+        cleared = client.delete("/api/media/cache", headers=_WRITE_HEADERS).json()
+        assert cleared["deletedCount"] == 1
+        assert cleared["freedBytes"] == expected_total
+
+        assert not cached_file.exists()
+        assert not partial_file.exists()
+        assert (dirs.media_dir / "videos").is_dir()
+        assert tex_keep.is_file()
+
+        after = client.get("/api/media/cache/stats").json()
+        assert after["count"] == 0
+        assert after["totalBytes"] == 0

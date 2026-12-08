@@ -107,7 +107,9 @@ def test_resolve_tinytex_download_url_per_platform(monkeypatch) -> None:
     assert resolve_tinytex_download_url("Linux").endswith("/TinyTeX-1.tar.gz")
 
     monkeypatch.setenv("MANIM_STAGE_TINYTEX_URL", "https://mirror.example.com/TinyTeX-custom.zip")
-    assert resolve_tinytex_download_url("Windows") == "https://mirror.example.com/TinyTeX-custom.zip"
+    assert (
+        resolve_tinytex_download_url("Windows") == "https://mirror.example.com/TinyTeX-custom.zip"
+    )
 
 
 def test_safe_extract_rejects_zip_slip_and_tar_slip(tmp_path: Path) -> None:
@@ -224,7 +226,12 @@ def test_tinytex_install_api_success_and_env_doctor_refresh(monkeypatch, tmp_pat
         # Trigger background install
         start_res = client.post("/api/env/tinytex/install", headers=_WRITE_HEADERS)
         assert start_res.status_code == 200
-        assert start_res.json()["state"] in ("downloading", "extracting", "configuring", "installed")
+        assert start_res.json()["state"] in (
+            "downloading",
+            "extracting",
+            "configuring",
+            "installed",
+        )
 
         final = _wait_for_state(installer, {"installed", "error"}, timeout=5.0)
         assert final["state"] == "installed", f"Unexpected final state: {final}"

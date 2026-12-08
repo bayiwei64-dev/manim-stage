@@ -25,7 +25,9 @@ def test_real_manim_render_cache_range_and_runtime_error(tmp_path: Path) -> None
     with TestClient(app) as client:
         env = client.get("/api/env?refresh=true").json()
         if not env["readyForBasic"]:
-            pytest.skip("Local Manim/FFmpeg environment is not ready for live render integration test")
+            pytest.skip(
+                "Local Manim/FFmpeg environment is not ready for live render integration test"
+            )
 
         assert env["workDirAsciiOk"] is True
 
@@ -81,6 +83,9 @@ def test_real_manim_render_cache_range_and_runtime_error(tmp_path: Path) -> None
         assert media_res.headers["content-type"] == "video/mp4"
         assert len(media_res.content) > 1000
         assert b"ftyp" in media_res.content[:64]
+        moov_pos = media_res.content.find(b"moov")
+        mdat_pos = media_res.content.find(b"mdat")
+        assert moov_pos != -1 and mdat_pos != -1 and moov_pos < mdat_pos
 
         range_res = client.get(
             f"/api/media/{content_hash}.mp4",

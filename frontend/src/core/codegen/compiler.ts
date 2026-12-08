@@ -1,3 +1,19 @@
+/**
+ * Scene JSON -> idiomatic Manim CE Python compiler.
+ *
+ * Pipeline: SceneDocument -> validateScene() -> emit objects & timeline -> { code, sourceMap, diagnostics }.
+ *
+ * Design decisions ("why"):
+ * - **Zero marker comments in generated `.py`:** We NEVER inject `# @id:...` or tool metadata
+ *   tags into the emitted Python file. Line-to-node mapping is recorded out-of-band in `SourceMap`
+ *   via `BodyBuilder` (then shifted by `header.length`) so exported `.py` files stay 100% clean,
+ *   idiomatic `from manim import *` scripts with zero vendor lock-in.
+ * - **Top-level vs lazy emission:** Annotations like `SurroundingRectangle` / `Brace` use
+ *   `emitTiming: "lazy"` so they are constructed immediately before their first timeline action,
+ *   after any `TransformMatchingTex` target formulas they wrap have been positioned.
+ * - **State-safe single-step preview:** `previewStepId` emits `self.next_section(skip_animations=...)`
+ *   instead of deleting earlier steps so object state/positions remain faithful to the full scene.
+ */
 import { getFrameBounds } from "../helpers/frameBounds";
 import type {
   CompileOptions,
@@ -417,6 +433,19 @@ export function compileScene(
   if (doc.settings.aspectRatio !== "16:9") {
     const bounds = getFrameBounds(doc.settings.aspectRatio);
     header.push("");
+    if (includeComments) {
+      // Emit a square-pixel CLI flag hint instead of hardcoding `config.pixel_width`,
+      // which would override ManimStage's `--resolution` flag during preview/HD renders.
+      if (doc.settings.aspectRatio === "9:16") {
+        header.push(
+          `# Portrait 9:16 (run standalone: manim -pql -r 480,854 scene.py ${sceneClassName})`,
+        );
+      } else {
+        header.push(
+          `# Square 1:1 (run standalone: manim -pql -r 600,600 scene.py ${sceneClassName})`,
+        );
+      }
+    }
     header.push(`config.frame_width = ${pyNumber(bounds.width)}`);
     header.push(`config.frame_height = ${pyNumber(bounds.height)}`);
   }

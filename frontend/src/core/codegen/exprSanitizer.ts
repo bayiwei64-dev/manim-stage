@@ -1,3 +1,14 @@
+/**
+ * Whitelist-only recursive-descent parser & sanitizer for FunctionPlot math expressions.
+ *
+ * Why a full tokenizer + AST parser instead of regex blacklists or `eval`?
+ * 1. User expressions are embedded directly into `lambda x: ...` in generated Manim Python
+ *    code and also evaluated live on the 2D canvas. Parsing into a closed expression AST
+ *    guarantees only `x`, whitelisted `np.*` math functions/constants, numbers, and arithmetic
+ *    operators can ever reach Python — preventing code injection and attribute traversal.
+ * 2. Parsing also normalizes friendly math input (`^` -> `**`, implicit `2x`/`sin(x)cos(x)`
+ *    multiplication, Unicode minus) and preserves Python's `-x ** 2` unary/power precedence.
+ */
 import type { Language, SanitizeExpressionResult } from "../ir/types";
 
 const MAX_EXPR_LENGTH = 500;

@@ -59,7 +59,9 @@ def test_preflight_valid_basic_scene() -> None:
         "        c = Circle()\n"
         "        self.play(Create(c))\n"
     )
-    err = preflight_check(code, "DemoScene", requires_latex=False, env_status=_make_env(True, False))
+    err = preflight_check(
+        code, "DemoScene", requires_latex=False, env_status=_make_env(True, False)
+    )
     assert err is None
 
 
@@ -90,12 +92,16 @@ def test_preflight_rejects_transparent_mp4_in_both_languages() -> None:
 
 def test_preflight_rejects_invalid_scene_class_name() -> None:
     code = "class Demo(Scene):\n    pass\n"
-    err_en = preflight_check(code, "123Invalid", requires_latex=False, env_status=_make_env(), lang="en")
+    err_en = preflight_check(
+        code, "123Invalid", requires_latex=False, env_status=_make_env(), lang="en"
+    )
     assert err_en is not None
     assert err_en.category == "syntax"
     assert "Invalid scene class name" in err_en.title
 
-    err_zh = preflight_check(code, "123Invalid", requires_latex=False, env_status=_make_env(), lang="zh")
+    err_zh = preflight_check(
+        code, "123Invalid", requires_latex=False, env_status=_make_env(), lang="zh"
+    )
     assert err_zh is not None
     assert "场景类名" in err_zh.title
 
@@ -152,7 +158,9 @@ def test_preflight_detects_axes_include_numbers_true_when_latex_missing() -> Non
         "        axes = Axes(axis_config={'include_numbers': True})\n"
         "        self.play(Create(axes))\n"
     )
-    err = preflight_check(code, "AxesScene", requires_latex=False, env_status=_make_env(True, False))
+    err = preflight_check(
+        code, "AxesScene", requires_latex=False, env_status=_make_env(True, False)
+    )
     assert err is not None
     assert err.category == "env"
 
@@ -165,7 +173,9 @@ def test_preflight_allows_axes_without_numbers_in_basic_mode() -> None:
         "        axes = Axes(axis_config={'include_numbers': False})\n"
         "        self.play(Create(axes))\n"
     )
-    err = preflight_check(code, "AxesScene", requires_latex=False, env_status=_make_env(True, False))
+    err = preflight_check(
+        code, "AxesScene", requires_latex=False, env_status=_make_env(True, False)
+    )
     assert err is None
 
 

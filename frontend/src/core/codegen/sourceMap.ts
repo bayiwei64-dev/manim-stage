@@ -1,3 +1,12 @@
+/**
+ * Out-of-band SourceMap lookup utilities.
+ *
+ * Why out-of-band instead of inline marker comments?
+ * Storing 1-based line ranges in memory alongside the compiled Python lets the UI
+ * synchronize canvas/storyboard selection with CodeMirror highlights and locate
+ * backend traceback lines — while keeping the generated `.py` completely free of
+ * editor-specific comments or wrapper macros.
+ */
 import type { SourceMapEntry } from "../ir/types";
 
 const KIND_PRIORITY: Record<SourceMapEntry["kind"], number> = {

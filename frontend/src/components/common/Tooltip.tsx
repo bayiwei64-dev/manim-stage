@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 
 export type TooltipSide = "top" | "bottom" | "left" | "right";
 
@@ -36,14 +36,14 @@ export const Tooltip: React.FC<TooltipProps> = ({
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tooltipId = useId();
 
-  const clearTimer = () => {
+  const clearTimer = useCallback(() => {
     if (timerRef.current !== null) {
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
-  };
+  }, []);
 
-  const show = () => {
+  const show = useCallback(() => {
     if (disabled || !content) return;
     clearTimer();
     if (delay <= 0) {
@@ -51,16 +51,16 @@ export const Tooltip: React.FC<TooltipProps> = ({
     } else {
       timerRef.current = setTimeout(() => setVisible(true), delay);
     }
-  };
+  }, [clearTimer, content, delay, disabled]);
 
-  const hide = () => {
+  const hide = useCallback(() => {
     clearTimer();
     setVisible(false);
-  };
+  }, [clearTimer]);
 
   useEffect(() => {
     return clearTimer;
-  }, []);
+  }, [clearTimer]);
 
   useEffect(() => {
     if (!visible) return;
@@ -69,7 +69,7 @@ export const Tooltip: React.FC<TooltipProps> = ({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [visible]);
+  }, [visible, hide]);
 
   return (
     <span

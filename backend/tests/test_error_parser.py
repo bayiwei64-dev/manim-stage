@@ -113,3 +113,51 @@ def test_parse_cancelled() -> None:
     assert err.category == "cancelled"
     assert err.lineNumber is None
     assert not _CJK_RE.search(err.model_dump_json())
+
+
+def test_parse_partial_movie_cache_corruption_bilingual() -> None:
+    raw = (
+        "Traceback (most recent call last):\n"
+        '  File "C:\\work\\jobs\\j8\\scene.py", line 10, in construct\n'
+        "    self.play(Create(Circle()))\n"
+        "av.error.InvalidDataError: [Errno 1094995529] Invalid data found when processing input: "
+        "'C:\\work\\media\\videos\\scene\\480p15\\partial_movie_files\\Demo\\12345.mp4'\n"
+    )
+    err_en = parse_render_error(raw, return_code=1, lang="en")
+    assert err_en.category == "runtime"
+    assert err_en.lineNumber == 10
+    assert "partial" in err_en.title.lower() or "cache" in err_en.title.lower()
+    assert "Clear Cache" in err_en.suggestion or "Bypass Cache" in err_en.suggestion
+    assert not _CJK_RE.search(err_en.model_dump_json())
+
+    err_zh = parse_render_error(raw, return_code=1, lang="zh")
+    assert err_zh.category == "runtime"
+    assert "缓存" in err_zh.title
+    assert "清理缓存" in err_zh.suggestion
+
+
+def test_parse_latex_unicode_inputenc_error_bilingual(tmp_path: Path) -> None:
+    tex_log = tmp_path / "unicode.log"
+    tex_log.write_text(
+        "This is pdfTeX, Version 3.141592653\n"
+        "! Package inputenc Error: Unicode character 面 (U+9762)\n"
+        "(inputenc)                not set up for use with LaTeX.\n"
+        "l.12 \\text{面积} = a^2\n",
+        encoding="utf-8",
+    )
+    raw = (
+        'File "C:\\work\\jobs\\j9\\scene.py", line 15, in construct\n'
+        f"ValueError: latex error converting to dvi. See log file: {tex_log}\n"
+    )
+    err_en = parse_render_error(raw, return_code=1, lang="en")
+    assert err_en.category == "latex"
+    assert err_en.lineNumber == 15
+    assert "Unicode" in err_en.title or "CJK" in err_en.title
+    assert "Text" in err_en.suggestion
+    assert not _CJK_RE.search(err_en.title + err_en.suggestion)
+
+    err_zh = parse_render_error(raw, return_code=1, lang="zh")
+    assert err_zh.category == "latex"
+    assert err_zh.lineNumber == 15
+    assert "中文" in err_zh.title or "Unicode" in err_zh.title
+    assert "Text" in err_zh.suggestion
