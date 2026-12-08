@@ -4,6 +4,8 @@ import {
   Code2,
   Copy,
   Download,
+  ExternalLink,
+  Laptop,
   RefreshCw,
   Sparkles,
   Terminal,
@@ -21,12 +23,6 @@ interface PlaygroundModalProps {
 
 const LOCAL_COMMANDS = [
   {
-    id: "pip",
-    labelEn: "Python CLI (Cross-platform)",
-    labelZh: "一行命令启动（跨平台）",
-    cmd: "pip install manim-stage && manim-stage",
-  },
-  {
     id: "win",
     labelEn: "Windows (from repo)",
     labelZh: "Windows 源码一键启动",
@@ -38,7 +34,23 @@ const LOCAL_COMMANDS = [
     labelZh: "macOS / Linux 源码一键启动",
     cmd: "./scripts/dev.sh",
   },
+  {
+    id: "editable",
+    labelEn: "Python editable CLI (Cross-platform)",
+    labelZh: "Python 源码 CLI 启动（跨平台）",
+    cmd: "cd backend && pip install -e . && manim-stage",
+  },
 ];
+
+function resolveGitHubReleasesUrl(): string | null {
+  if (typeof window === "undefined") return null;
+  const { hostname, pathname } = window.location;
+  if (!hostname.endsWith(".github.io")) return null;
+  const owner = hostname.slice(0, -".github.io".length);
+  if (!owner) return null;
+  const repo = pathname.split("/").filter(Boolean)[0] || "manim-stage";
+  return `https://github.com/${owner}/${repo}/releases/latest`;
+}
 
 /**
  * Online Playground Info & Local Setup Modal (warm light Concept A restyle, §5.21).
@@ -63,6 +75,8 @@ export const PlaygroundModal: React.FC<PlaygroundModalProps> = ({
   const [retrying, setRetrying] = useState(false);
 
   if (!playgroundModalOpen) return null;
+
+  const releasesUrl = resolveGitHubReleasesUrl();
 
   const copyText = async (id: string, value: string, toastMsg: string) => {
     try {
@@ -172,7 +186,45 @@ export const PlaygroundModal: React.FC<PlaygroundModalProps> = ({
             </Button>
           </div>
 
-          {/* Local 1-Command Setup */}
+          {/* Primary Option: Standalone Desktop App (GitHub Releases) */}
+          <div className="rounded-ms-md border border-primary-ring bg-primary-25 p-4 space-y-2.5">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-ms-sm bg-primary-50 text-primary-600 grid place-items-center shrink-0 mt-0.5">
+                  <Laptop className="w-4 h-4" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-[13.5px] font-bold text-ms-ink">
+                      {t("playgroundDesktopTitle")}
+                    </span>
+                    <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-primary-50 text-primary-700 border border-primary-ring">
+                      {t("playgroundDesktopBadge")}
+                    </span>
+                  </div>
+                  <p className="text-[12.5px] text-ms-muted leading-relaxed">
+                    {t("playgroundDesktopDesc")}
+                  </p>
+                </div>
+              </div>
+            </div>
+            {releasesUrl && (
+              <div>
+                <a
+                  href={releasesUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 rounded-ms-sm bg-primary-600 hover:bg-primary-700 text-white text-[12.5px] font-semibold px-3 py-1.5 transition-colors"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>{t("playgroundDesktopBtn")}</span>
+                  <ExternalLink className="w-3 h-3 opacity-80" />
+                </a>
+              </div>
+            )}
+          </div>
+
+          {/* Secondary Developer Option: Run Locally from Source */}
           <div className="space-y-2.5">
             <div className="text-[13px] font-bold text-primary-700">
               {t("playgroundLocalTitle")}

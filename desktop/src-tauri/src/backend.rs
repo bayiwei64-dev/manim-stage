@@ -65,6 +65,8 @@ struct RuntimePaths {
     python_exe: PathBuf,
     backend_dir: PathBuf,
     ffmpeg_bin_dir: PathBuf,
+    #[cfg(target_os = "linux")]
+    lib_dir: PathBuf,
 }
 
 // Windows Job Object wrapper enforcing OS-level teardown of the Python sidecar tree.
@@ -343,6 +345,23 @@ impl BackendState {
             cmd.env("PATH", joined);
         }
 
+        // On Linux, prepend bundled native shared libraries (<runtime>/lib, e.g. libcairo/libpango)
+        // to LD_LIBRARY_PATH so compiled extensions resolve relocatably without host dev packages.
+        #[cfg(target_os = "linux")]
+        {
+            if runtime.lib_dir.is_dir() {
+                let mut lib_entries: Vec<PathBuf> = vec![runtime.lib_dir.clone()];
+                if let Some(existing_ld) = std::env::var_os("LD_LIBRARY_PATH") {
+                    lib_entries.extend(
+                        std::env::split_paths(&existing_ld).filter(|p| !p.as_os_str().is_empty()),
+                    );
+                }
+                if let Ok(joined) = std::env::join_paths(lib_entries) {
+                    cmd.env("LD_LIBRARY_PATH", joined);
+                }
+            }
+        }
+
         #[cfg(windows)]
         {
             cmd.creation_flags(CREATE_NO_WINDOW);
@@ -562,6 +581,8 @@ fn try_runtime_root(runtime_root: &Path) -> Option<RuntimePaths> {
         return None;
     }
     let ffmpeg_bin_dir = runtime_root.join("ffmpeg").join("bin");
+    #[cfg(target_os = "linux")]
+    let lib_dir = runtime_root.join("lib");
     let resource_base = runtime_root
         .parent()
         .map(Path::to_path_buf)
@@ -572,6 +593,8 @@ fn try_runtime_root(runtime_root: &Path) -> Option<RuntimePaths> {
         python_exe,
         backend_dir,
         ffmpeg_bin_dir,
+        #[cfg(target_os = "linux")]
+        lib_dir,
     })
 }
 
@@ -615,13 +638,16 @@ fn locate_runtime(resource_dir: Option<&Path>) -> Result<RuntimePaths, String> {
         }
     }
 
-    // Development fallback: desktop/src-tauri/resources/runtime
-    let manifest_runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("resources")
-        .join("runtime");
-    searched.push(manifest_runtime.clone());
-    if let Some(found) = try_runtime_root(&manifest_runtime) {
-        return Ok(found);
+    #[cfg(debug_assertions)]
+    {
+        // Development fallback: desktop/src-tauri/resources/runtime
+        let manifest_runtime = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("resources")
+            .join("runtime");
+        searched.push(manifest_runtime.clone());
+        if let Some(found) = try_runtime_root(&manifest_runtime) {
+            return Ok(found);
+        }
     }
 
     let searched_list = searched

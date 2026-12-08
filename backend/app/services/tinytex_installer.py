@@ -45,7 +45,7 @@ try:
 except ImportError:  # pragma: no cover
     psutil = None  # type: ignore[assignment]
 
-TINYTEX_RELEASE_BASE = "https://github.com/rstudio/tinytex-releases/releases/latest/download"
+TINYTEX_RELEASE_BASE = "https://github.com/rstudio/tinytex-releases/releases/download/daily"
 
 MANIM_LATEX_PACKAGES: tuple[str, ...] = (
     "standalone",
@@ -81,18 +81,25 @@ class _InstallerState:
     error_zh: str | None = None
 
 
-def resolve_tinytex_download_url(platform_name: str | None = None) -> str:
-    """Resolve the official TinyTeX-1 prebuilt archive URL for the current platform."""
+def resolve_tinytex_download_url(
+    platform_name: str | None = None,
+    machine: str | None = None,
+) -> str:
+    """Resolve the official TinyTeX prebuilt archive URL for the current platform and arch."""
     override = os.environ.get("MANIM_STAGE_TINYTEX_URL", "").strip()
     if override:
         return override
 
     os_name = (platform_name or platform.system()).strip().lower()
     if os_name in ("windows", "win32", "nt"):
-        return f"{TINYTEX_RELEASE_BASE}/TinyTeX-1.zip"
+        return f"{TINYTEX_RELEASE_BASE}/TinyTeX.zip"
     if os_name in ("darwin", "macos"):
-        return f"{TINYTEX_RELEASE_BASE}/TinyTeX-1.tgz"
-    return f"{TINYTEX_RELEASE_BASE}/TinyTeX-1.tar.gz"
+        return f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-darwin.tar.xz"
+
+    arch = (machine or platform.machine()).strip().lower()
+    if arch in ("aarch64", "arm64"):
+        return f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-linux-arm64.tar.xz"
+    return f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-linux-x86_64.tar.xz"
 
 
 def _default_download_file(
@@ -213,6 +220,7 @@ class TinyTexInstaller:
         install_dir_provider: Callable[[], Path] = resolve_tinytex_dir,
         env_doctor: EnvDoctor | None = None,
         platform_name: str | None = None,
+        machine_name: str | None = None,
         download_fn: Callable[
             [str, Path, threading.Event, Callable[[int, int | None], None]],
             None,
@@ -223,6 +231,7 @@ class TinyTexInstaller:
         self._install_dir_provider = install_dir_provider
         self._env_doctor = env_doctor
         self._platform_name = platform_name or platform.system()
+        self._machine_name = machine_name or platform.machine()
         self._download_fn = download_fn or _default_download_file
         self._popen_factory = popen_factory or _default_popen
 
@@ -404,8 +413,8 @@ class TinyTexInstaller:
         install_dir: Path,
         cancel_event: threading.Event,
     ) -> None:
-        url = resolve_tinytex_download_url(self._platform_name)
-        archive_name = Path(url.split("?")[0]).name or "TinyTeX-1.zip"
+        url = resolve_tinytex_download_url(self._platform_name, self._machine_name)
+        archive_name = Path(url.split("?")[0]).name or "TinyTeX.zip"
 
         try:
             install_dir.parent.mkdir(parents=True, exist_ok=True)

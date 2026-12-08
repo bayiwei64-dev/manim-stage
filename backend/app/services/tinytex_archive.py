@@ -77,7 +77,7 @@ def safe_extract_tar(
     cancel_event: threading.Event | None = None,
     on_progress: Callable[[int, int], None] | None = None,
 ) -> None:
-    """Safely extract a .tgz / .tar.gz archive into dest_dir while preventing tar-slip attacks."""
+    """Safely extract a .tar.xz / .tgz / .tar.gz archive into dest_dir while preventing tar-slip."""
     dest_root = dest_dir.resolve()
     dest_root.mkdir(parents=True, exist_ok=True)
 

@@ -19,6 +19,7 @@ from app.path_discovery import (
     discover_managed_tinytex_bin_dirs,
     is_ascii_path,
     resolve_tinytex_dir,
+    resolve_windows_public_ascii_dir,
 )
 
 APP_NAME = "ManimStage"
@@ -240,7 +241,8 @@ def resolve_work_dir() -> Path:
     3. ``%LOCALAPPDATA%\\manim-stage\\work`` on Windows (or ``~/.cache/manim-stage/work`` on Unix),
        only if purely ASCII.
     4. ``%TEMP%\\manim-stage-work`` (``tempfile.gettempdir()``), only if purely ASCII.
-    5. Fallback: ``C:\\manim_stage_work`` on Windows, ``/tmp/manim-stage-work`` on Unix.
+    5. Windows non-admin fallback: ``%PUBLIC%\\manim_stage_work``, if purely ASCII and writable.
+    6. Final fallback: ``C:\\manim_stage_work`` on Windows, ``/tmp/manim-stage-work`` on Unix.
     """
     for env_key in ("MANIM_STAGE_WORKDIR", "MANIM_STUDIO_WORKDIR"):
         env_override = os.environ.get(env_key, "").strip()
@@ -270,6 +272,9 @@ def resolve_work_dir() -> Path:
             return resolved
 
     if os.name == "nt":
+        public_fallback = resolve_windows_public_ascii_dir("manim_stage_work")
+        if public_fallback is not None:
+            return public_fallback
         return Path("C:/manim_stage_work")
     return Path("/tmp/manim-stage-work")
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from app import config
+from app import config, path_discovery
 
 
 def test_resolve_work_dir_respects_manim_stage_and_legacy_env(monkeypatch, tmp_path: Path) -> None:
@@ -37,11 +37,51 @@ def test_resolve_work_dir_skips_non_ascii_localappdata(monkeypatch, tmp_path: Pa
         assert resolved == (ascii_temp / "manim-stage-work").resolve()
 
 
-def test_resolve_work_dir_falls_back_when_all_user_dirs_non_ascii(monkeypatch) -> None:
+def test_resolve_work_dir_prefers_writable_public_before_root_fallback(
+    monkeypatch, tmp_path: Path
+) -> None:
     monkeypatch.delenv("MANIM_STAGE_WORKDIR", raising=False)
     monkeypatch.delenv("MANIM_STUDIO_WORKDIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\张三\AppData\Local")
     monkeypatch.setattr(config.tempfile, "gettempdir", lambda: r"C:\Users\张三\Temp")
+
+    public_dir = tmp_path / "public_ascii"
+    public_dir.mkdir()
+    monkeypatch.setenv("PUBLIC", str(public_dir))
+
+    # Helper works across OSes when PUBLIC is writable & ASCII
+    if config.is_ascii_path(public_dir):
+        assert (
+            path_discovery.resolve_windows_public_ascii_dir("manim_stage_work")
+            == (public_dir / "manim_stage_work").resolve()
+        )
+
+    resolved = config.resolve_work_dir()
+    assert config.is_ascii_path(resolved)
+    if os.name == "nt" and config.is_ascii_path(public_dir):
+        assert resolved == (public_dir / "manim_stage_work").resolve()
+    elif os.name != "nt":
+        assert resolved == Path("/tmp/manim-stage-work")
+
+
+def test_resolve_work_dir_falls_back_when_all_user_dirs_non_ascii_and_public_unusable(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.delenv("MANIM_STAGE_WORKDIR", raising=False)
+    monkeypatch.delenv("MANIM_STUDIO_WORKDIR", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\张三\AppData\Local")
+    monkeypatch.setattr(config.tempfile, "gettempdir", lambda: r"C:\Users\张三\Temp")
+
+    # Non-ASCII PUBLIC is skipped
+    monkeypatch.setenv("PUBLIC", r"C:\用户\Public")
+    assert path_discovery.resolve_windows_public_ascii_dir("manim_stage_work") is None
+
+    # Unwritable PUBLIC is skipped
+    readonly_public = tmp_path / "readonly_public"
+    readonly_public.mkdir()
+    monkeypatch.setenv("PUBLIC", str(readonly_public))
+    monkeypatch.setattr(path_discovery, "_is_writable_dir", lambda _p: False)
+    assert path_discovery.resolve_windows_public_ascii_dir("manim_stage_work") is None
 
     resolved = config.resolve_work_dir()
     assert config.is_ascii_path(resolved)
@@ -49,6 +89,30 @@ def test_resolve_work_dir_falls_back_when_all_user_dirs_non_ascii(monkeypatch) -
         assert resolved == Path("C:/manim_stage_work")
     else:
         assert resolved == Path("/tmp/manim-stage-work")
+
+
+def test_is_writable_dir_handles_existing_missing_file_and_permission_error(
+    monkeypatch, tmp_path: Path
+) -> None:
+    writable_parent = tmp_path / "writable_parent"
+    writable_parent.mkdir()
+    assert path_discovery._is_writable_dir(writable_parent / "new_child") is True
+
+    existing_child = writable_parent / "existing_child"
+    existing_child.mkdir()
+    assert path_discovery._is_writable_dir(existing_child) is True
+
+    file_target = writable_parent / "not_a_dir"
+    file_target.write_text("x", encoding="utf-8")
+    assert path_discovery._is_writable_dir(file_target) is False
+
+    assert path_discovery._is_writable_dir(tmp_path / "missing_parent" / "child") is False
+
+    def _deny(*_args, **_kwargs):
+        raise PermissionError("access denied")
+
+    monkeypatch.setattr(path_discovery.tempfile, "TemporaryFile", _deny)
+    assert path_discovery._is_writable_dir(existing_child) is False
 
 
 def test_ensure_work_dirs_creates_subdirectories(tmp_path: Path) -> None:
@@ -168,6 +232,15 @@ def test_resolve_tinytex_dir_override_and_non_ascii_fallback(monkeypatch, tmp_pa
             assert config.resolve_tinytex_dir() == (ascii_lad / "manim-stage" / "tinytex").resolve()
 
         monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\中文用户\AppData\Local")
+        public_dir = tmp_path / "public_tinytex"
+        public_dir.mkdir()
+        monkeypatch.setenv("PUBLIC", str(public_dir))
+        if config.is_ascii_path(public_dir):
+            public_fallback = config.resolve_tinytex_dir()
+            assert config.is_ascii_path(public_fallback)
+            assert public_fallback == (public_dir / "manim_stage_tinytex").resolve()
+
+        monkeypatch.delenv("PUBLIC", raising=False)
         fallback = config.resolve_tinytex_dir()
         assert config.is_ascii_path(fallback)
         assert fallback == Path("C:/manim_stage_tinytex")

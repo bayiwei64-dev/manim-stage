@@ -107,6 +107,28 @@ PRUNE_SITE_TEST_PATHS = (
 )
 
 
+# Core system shared libraries excluded from Linux runtime/lib bundling
+LINUX_EXCLUDED_LIB_PREFIXES = (
+    "libc.so",
+    "libm.so",
+    "libdl.so",
+    "libpthread.so",
+    "librt.so",
+    "libresolv.so",
+    "libgcc_s.so",
+    "libstdc++.so",
+    "ld-linux",
+    "linux-vdso",
+)
+
+# Non-system macOS library prefixes that must be bundled & relinked for portability
+MACOS_EXTERNAL_LIB_PREFIXES = (
+    "/opt/homebrew/",
+    "/usr/local/",
+    "/opt/local/",
+)
+
+
 def detect_target_triple() -> str:
     sys_name = platform.system().lower()
     machine = platform.machine().lower()
@@ -289,7 +311,13 @@ def install_dependencies(portable_python: Path, deps: list[str]) -> None:
     env["PIP_DISABLE_PIP_VERSION_CHECK"] = "1"
 
     # Remove any PEP 668 EXTERNALLY-MANAGED marker inside the isolated portable runtime
-    for marker in portable_python.parent.rglob("EXTERNALLY-MANAGED"):
+    # On Unix, portable_python lives under runtime/python/bin/python3, so scan runtime/python/.
+    py_root = (
+        portable_python.parent.parent
+        if portable_python.parent.name in ("bin", "Scripts")
+        else portable_python.parent
+    )
+    for marker in py_root.rglob("EXTERNALLY-MANAGED"):
         marker.unlink(missing_ok=True)
 
     # Prefer `uv pip install --python` if available on PATH or ~/.local/bin (much faster & clean)
@@ -302,7 +330,7 @@ def install_dependencies(portable_python: Path, deps: list[str]) -> None:
     if uv_exe:
         cmd = [uv_exe, "pip", "install", "--python", str(portable_python), "--break-system-packages", *deps]
         print(f"[deps] Running: {' '.join(cmd)}", flush=True)
-        res = subprocess.run(cmd, env=env)
+        res = subprocess.run(cmd, env=env, check=False)
         if res.returncode == 0:
             return
         print("[deps] uv pip install failed; falling back to python -m pip...", flush=True)
@@ -313,6 +341,7 @@ def install_dependencies(portable_python: Path, deps: list[str]) -> None:
         env=env,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        check=False,
     )
     if check_pip.returncode != 0:
         subprocess.run([str(portable_python), "-m", "ensurepip", "--upgrade"], env=env, check=True)
@@ -349,9 +378,7 @@ def _is_real_ffmpeg_binary(path: Path) -> bool:
     if not path.is_file():
         return False
     # Reject tiny Windows shim wrappers (e.g. WinGet/Scoop stub < 1 MB)
-    if os.name == "nt" and path.stat().st_size < 1_000_000:
-        return False
-    return True
+    return not (os.name == "nt" and path.stat().st_size < 1_000_000)
 
 
 def _find_local_ffmpeg_pair(explicit_dir: Path | None) -> tuple[Path, Path] | None:
@@ -559,10 +586,352 @@ def dir_size_bytes(path: Path) -> int:
     return total
 
 
+def _get_site_packages_dir(runtime_dir: Path) -> Path:
+    py_root = runtime_dir / "python"
+    if os.name == "nt":
+        return py_root / "Lib" / "site-packages"
+    lib_candidates = sorted((py_root / "lib").glob("python3.*"))
+    lib_dir = lib_candidates[0] if lib_candidates else py_root / "lib"
+    return lib_dir / "site-packages"
+
+
+def _is_external_macos_dep(dep: str) -> bool:
+    return dep.startswith(MACOS_EXTERNAL_LIB_PREFIXES)
+
+
+def _otool_dependencies(binary: Path) -> list[str]:
+    res = subprocess.run(
+        ["otool", "-L", str(binary)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        return []
+    deps: list[str] = []
+    lines = res.stdout.splitlines()
+    for line in lines[1:]:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        dep_path = stripped.split(" (", 1)[0].strip()
+        if dep_path:
+            deps.append(dep_path)
+    return deps
+
+
+def _iter_macos_macho_binaries(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    binaries: list[Path] = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        if path.suffix in (".so", ".dylib"):
+            binaries.append(path)
+    return sorted(binaries)
+
+
+def _codesign_macos_adhoc(binary: Path) -> None:
+    subprocess.run(
+        ["codesign", "--force", "--sign", "-", str(binary)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+
+
+def _relink_macos_dylibs_fallback(site_packages: Path, runtime_dir: Path) -> None:
+    """Recursively copy non-system macOS dylibs into site-packages/.dylibs and relink via @loader_path."""
+    dylibs_dir = site_packages / ".dylibs"
+    dylibs_dir.mkdir(parents=True, exist_ok=True)
+    runtime_resolved = runtime_dir.resolve()
+
+    copied_by_name: dict[str, Path] = {}
+    queue: list[tuple[Path, tuple[Path, ...] | None]] = []
+    seen_targets: set[Path] = set()
+    modified_binaries: set[Path] = set()
+
+    for binary in _iter_macos_macho_binaries(site_packages):
+        deps = _otool_dependencies(binary)
+        if any(_is_external_macos_dep(d) for d in deps):
+            queue.append((binary, None))
+
+    while queue:
+        binary, orig_parent = queue.pop(0)
+        resolved_bin = binary.resolve()
+        if resolved_bin in seen_targets:
+            continue
+        seen_targets.add(resolved_bin)
+
+        deps = _otool_dependencies(binary)
+        is_in_dylibs = binary.parent.resolve() == dylibs_dir.resolve()
+        rel_to_dylibs = os.path.relpath(dylibs_dir, binary.parent).replace(os.sep, "/")
+
+        # Update install ID for copied dylibs inside .dylibs/
+        if is_in_dylibs:
+            binary.chmod(binary.stat().st_mode | stat.S_IWUSR | stat.S_IRUSR | stat.S_IXUSR)
+            subprocess.run(
+                ["install_name_tool", "-id", f"@loader_path/{binary.name}", str(binary)],
+                check=True,
+            )
+            modified_binaries.add(binary)
+
+        for dep in deps:
+            src_dep: Path | None = None
+            if _is_external_macos_dep(dep):
+                candidate = Path(dep)
+                if candidate.is_file():
+                    src_dep = candidate
+            elif orig_parent is not None and dep.startswith("@loader_path/"):
+                rel_part = dep[len("@loader_path/") :]
+                for base_dir in orig_parent:
+                    candidate = (base_dir / rel_part).resolve()
+                    if candidate.is_file() and not str(candidate).startswith(str(runtime_resolved)):
+                        src_dep = candidate
+                        break
+
+            if src_dep is None:
+                continue
+
+            dep_basename = Path(dep).name
+            # Skip self-install-id line in otool -L output
+            if is_in_dylibs and dep_basename == binary.name:
+                continue
+
+            dst_dylib = dylibs_dir / dep_basename
+            if dep_basename not in copied_by_name:
+                real_src = src_dep.resolve()
+                shutil.copy2(real_src, dst_dylib)
+                dst_dylib.chmod(0o755)
+                copied_by_name[dep_basename] = dst_dylib
+                queue.append((dst_dylib, (real_src.parent, src_dep.parent)))
+
+            new_ref = (
+                f"@loader_path/{dep_basename}"
+                if is_in_dylibs
+                else f"@loader_path/{rel_to_dylibs}/{dep_basename}"
+            )
+            if dep != new_ref:
+                binary.chmod(binary.stat().st_mode | stat.S_IWUSR)
+                subprocess.run(
+                    ["install_name_tool", "-change", dep, new_ref, str(binary)],
+                    check=True,
+                )
+                modified_binaries.add(binary)
+
+    for binary in sorted(modified_binaries):
+        _codesign_macos_adhoc(binary)
+
+    print(
+        f"[native-macos] Bundled {len(copied_by_name)} dylib(s) into {dylibs_dir} "
+        f"and re-signed {len(modified_binaries)} Mach-O binary(ies)",
+        flush=True,
+    )
+
+
+def _bundle_macos_native_libs(runtime_dir: Path) -> None:
+    site_packages = _get_site_packages_dir(runtime_dir)
+    if not site_packages.is_dir():
+        return
+
+    affected_dirs: set[Path] = set()
+    for binary in _iter_macos_macho_binaries(site_packages):
+        deps = _otool_dependencies(binary)
+        if any(_is_external_macos_dep(d) for d in deps):
+            rel = binary.relative_to(site_packages)
+            pkg_dir = site_packages / rel.parts[0] if len(rel.parts) > 1 else site_packages
+            affected_dirs.add(pkg_dir)
+
+    if not affected_dirs:
+        print("[native-macos] No external Homebrew/local dylib references found in site-packages.", flush=True)
+        return
+
+    delocate_exe = shutil.which("delocate-path")
+    if not delocate_exe:
+        candidate = Path(sys.executable).parent / "delocate-path"
+        if candidate.is_file():
+            delocate_exe = str(candidate)
+
+    if delocate_exe:
+        for pkg_dir in sorted(affected_dirs):
+            print(f"[native-macos] Running delocate-path on {pkg_dir}...", flush=True)
+            res = subprocess.run(
+                [delocate_exe, "-L", ".dylibs", str(pkg_dir)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode != 0:
+                print(
+                    f"[native-macos] delocate-path failed for {pkg_dir} (exit {res.returncode}): "
+                    f"{res.stderr.strip() or res.stdout.strip()}",
+                    flush=True,
+                )
+
+    # Verify whether any external references remain; if so, relink via otool/install_name_tool/codesign
+    remaining = [
+        binary
+        for binary in _iter_macos_macho_binaries(site_packages)
+        if any(_is_external_macos_dep(d) for d in _otool_dependencies(binary))
+    ]
+    if remaining:
+        print(
+            f"[native-macos] Running recursive otool/install_name_tool relinker for {len(remaining)} binary(ies)...",
+            flush=True,
+        )
+        _relink_macos_dylibs_fallback(site_packages, runtime_dir)
+
+
+def _is_linux_excluded_lib(soname: str, resolved_name: str) -> bool:
+    for name in (soname, resolved_name):
+        for prefix in LINUX_EXCLUDED_LIB_PREFIXES:
+            if name.startswith(prefix):
+                return True
+    return False
+
+
+def _parse_ldd_output(stdout: str) -> list[tuple[str, Path | None]]:
+    entries: list[tuple[str, Path | None]] = []
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if not stripped or "=>" not in stripped:
+            continue
+        soname, rhs = (part.strip() for part in stripped.split("=>", 1))
+        if not soname:
+            continue
+        if rhs.startswith("not found"):
+            entries.append((soname, None))
+            continue
+        lib_token = rhs.split()[0]
+        if lib_token.startswith("/"):
+            entries.append((soname, Path(lib_token)))
+    return entries
+
+
+def _iter_linux_shared_objects(root: Path) -> list[Path]:
+    if not root.is_dir():
+        return []
+    sos: list[Path] = []
+    for path in root.rglob("*"):
+        if not path.is_file() or path.is_symlink():
+            continue
+        name = path.name
+        if name.endswith(".so") or ".so." in name:
+            sos.append(path)
+    return sorted(sos)
+
+
+def _bundle_linux_native_libs(runtime_dir: Path) -> None:
+    site_packages = _get_site_packages_dir(runtime_dir)
+    if not site_packages.is_dir():
+        return
+
+    runtime_resolved = runtime_dir.resolve()
+    lib_out_dir = runtime_dir / "lib"
+    lib_out_dir.mkdir(parents=True, exist_ok=True)
+
+    bundled: dict[str, Path] = {}
+    for so_file in _iter_linux_shared_objects(site_packages):
+        res = subprocess.run(["ldd", str(so_file)], capture_output=True, text=True, check=False)
+        if res.returncode != 0:
+            continue
+        for soname, lib_path in _parse_ldd_output(res.stdout):
+            if lib_path is None or not lib_path.is_file():
+                continue
+            resolved_lib = lib_path.resolve()
+            # Skip libraries already inside the portable runtime (e.g. libpython or *.libs)
+            if str(resolved_lib).startswith(str(runtime_resolved)):
+                continue
+            if _is_linux_excluded_lib(soname, resolved_lib.name):
+                continue
+            if soname not in bundled:
+                dst = lib_out_dir / soname
+                shutil.copy2(resolved_lib, dst)
+                dst.chmod(0o755)
+                bundled[soname] = dst
+
+    print(f"[native-linux] Bundled {len(bundled)} shared library(ies) into {lib_out_dir}", flush=True)
+
+
+def bundle_native_libraries(runtime_dir: Path) -> None:
+    sys_name = platform.system().lower()
+    if sys_name == "darwin":
+        _bundle_macos_native_libs(runtime_dir)
+    elif sys_name == "linux":
+        _bundle_linux_native_libs(runtime_dir)
+
+
+def _assert_macos_relocatable(runtime_dir: Path) -> None:
+    binaries = _iter_macos_macho_binaries(runtime_dir / "python")
+    ffmpeg_bin = runtime_dir / "ffmpeg" / "bin"
+    for tool_name in ("ffmpeg", "ffprobe"):
+        tool_path = ffmpeg_bin / tool_name
+        if tool_path.is_file():
+            binaries.append(tool_path)
+
+    violations: list[str] = []
+    for binary in binaries:
+        for dep in _otool_dependencies(binary):
+            if _is_external_macos_dep(dep):
+                violations.append(f"  - {binary.relative_to(runtime_dir)} -> {dep}")
+
+    if violations:
+        details = "\n".join(violations)
+        raise RuntimeError(
+            "Non-relocatable macOS library references detected after bundling:\n" + details
+        )
+    print(
+        f"[smoke] macOS relocatability verified: 0 Homebrew/local dylib refs across {len(binaries)} binaries",
+        flush=True,
+    )
+
+
+def _assert_linux_relocatable(runtime_dir: Path, ld_library_path: str) -> None:
+    site_packages = _get_site_packages_dir(runtime_dir)
+    runtime_resolved = runtime_dir.resolve()
+    env = os.environ.copy()
+    env["LD_LIBRARY_PATH"] = ld_library_path
+
+    checked = 0
+    violations: list[str] = []
+    for pkg_name in ("cairo", "manimpango"):
+        pkg_dir = site_packages / pkg_name
+        for so_file in _iter_linux_shared_objects(pkg_dir):
+            checked += 1
+            res = subprocess.run(["ldd", str(so_file)], env=env, capture_output=True, text=True, check=False)
+            if res.returncode != 0:
+                violations.append(f"  - ldd failed on {so_file.relative_to(runtime_dir)}")
+                continue
+            for soname, lib_path in _parse_ldd_output(res.stdout):
+                if _is_linux_excluded_lib(soname, lib_path.name if lib_path else soname):
+                    continue
+                if lib_path is None:
+                    violations.append(f"  - {so_file.relative_to(runtime_dir)} -> {soname} (not found)")
+                    continue
+                if not str(lib_path.resolve()).startswith(str(runtime_resolved)):
+                    violations.append(f"  - {so_file.relative_to(runtime_dir)} -> {soname} ({lib_path})")
+
+    if violations:
+        details = "\n".join(violations)
+        raise RuntimeError(
+            "Non-relocatable Linux shared library references detected with LD_LIBRARY_PATH:\n" + details
+        )
+    print(
+        f"[smoke] Linux relocatability verified: {checked} cairo/manimpango extension(s) resolve inside runtime/lib",
+        flush=True,
+    )
+
+
 def run_smoke_test(runtime_dir: Path) -> None:
     portable_python = get_portable_python_exe(runtime_dir)
     ffmpeg_bin = runtime_dir / "ffmpeg" / "bin"
     backend_dir = runtime_dir / "backend"
+    sys_name = platform.system().lower()
+
+    if sys_name == "darwin":
+        _assert_macos_relocatable(runtime_dir)
 
     # Strip PATH down to only bundled directories (+ minimal OS system dir on Windows)
     minimal_paths = [str(ffmpeg_bin), str(portable_python.parent)]
@@ -580,12 +949,18 @@ def run_smoke_test(runtime_dir: Path) -> None:
         "MANIM_STAGE_RESOURCE_DIR": str(runtime_dir.parent),
         "MANIM_STAGE_FFMPEG_DIR": str(ffmpeg_bin),
     }
+    if sys_name == "linux":
+        runtime_lib_dir = runtime_dir / "lib"
+        if runtime_lib_dir.is_dir():
+            env["LD_LIBRARY_PATH"] = str(runtime_lib_dir)
+            _assert_linux_relocatable(runtime_dir, env["LD_LIBRARY_PATH"])
+
     for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "APPDATA"):
         if key in os.environ:
             env[key] = os.environ[key]
 
     code = (
-        "import shutil, manim, fastapi, uvicorn, pydantic, psutil, app.main, app.cli; "
+        "import shutil, cairo, manimpango, manim, fastapi, uvicorn, pydantic, psutil, app.main, app.cli; "
         "ff = shutil.which('ffmpeg'); fp = shutil.which('ffprobe'); "
         "assert ff and fp, f'Missing ffmpeg/ffprobe in stripped PATH: {ff}, {fp}'; "
         "print('OK', manim.__version__, ff)"
@@ -597,6 +972,7 @@ def run_smoke_test(runtime_dir: Path) -> None:
         env=env,
         capture_output=True,
         text=True,
+        check=False,
     )
     if res.returncode != 0:
         print("STDOUT:", res.stdout)
@@ -650,7 +1026,10 @@ def main() -> None:
     if not args.skip_prune:
         prune_runtime(out_dir)
 
-    # 6. Smoke test in isolated stripped PATH
+    # 6. Bundle & relink platform-specific native libraries (macOS dylibs / Linux runtime/lib)
+    bundle_native_libraries(out_dir)
+
+    # 7. Smoke test in isolated stripped PATH (+ native library relocatability assertions)
     run_smoke_test(out_dir)
 
     total_mb = dir_size_bytes(out_dir) / (1024 * 1024)

@@ -14,7 +14,7 @@ This guide walks through adding a genuinely unimplemented Manim CE Mobject — *
 | 2 | `frontend/src/core/ir/schema.ts` & `schema/scene.v1.schema.json` | Add Zod `starPropsSchema` / `starObjectSchema` to the `sceneObjectSchema` union and mirror in JSON Schema |
 | 3 | `frontend/src/core/registry/objects/star.ts` | Implement `ObjectDescriptor<"star", StarProps>` (metadata, Inspector fields, Python codegen) |
 | 4 | `frontend/src/core/registry/index.ts` & `frontend/src/components/common/IconByName.tsx` | Register `starDescriptor` and map the Lucide `Star` icon |
-| 5 | `frontend/src/components/Stage/stageGeometry.ts` & `SchematicOverlay.tsx` | Add bounding-box estimation and SVG preview rendering on the interactive canvas |
+| 5 | `frontend/src/components/Stage/geometry/objectBounds.ts` & `frontend/src/components/Stage/schematic/ShapeLayer.tsx` | Add bounding-box estimation, direct-positioning eligibility, and SVG preview rendering on the interactive canvas |
 | 6 | `frontend/tests/compiler.test.ts` | Add a Vitest unit & snapshot test covering compilation and zero diagnostics |
 
 You do **not** need to modify the Inspector form renderer or the core compiler loop.
@@ -217,9 +217,9 @@ export const starDescriptor: ObjectDescriptor<"star", StarProps> = {
 
 ---
 
-## Step 5: Wire Interactive Canvas Preview (`stageGeometry.ts` & `SchematicOverlay.tsx`)
+## Step 5: Wire Interactive Canvas Preview (`Stage/geometry/objectBounds.ts` & `Stage/schematic/ShapeLayer.tsx`)
 
-1. **`frontend/src/components/Stage/stageGeometry.ts`**: Add a `case "star"` branch in `estimateObjectSize(obj)` so edge/next-to placement, selection bounds, and snapping know the star's world-space footprint:
+1. **`frontend/src/components/Stage/geometry/objectBounds.ts`**: Add `"star"` to `isDirectlyPositionable(obj)` (so direct canvas dragging works) and add a `case "star"` branch in `estimateObjectSize(obj)` so edge/next-to placement, selection bounds, and snapping know the star's world-space footprint:
 
 ```ts
 case "star": {
@@ -228,7 +228,7 @@ case "star": {
 }
 ```
 
-2. **`frontend/src/components/Stage/SchematicOverlay.tsx`**: Add an SVG branch alongside `if (obj.type === "circle")` inside the object render loop. Note that the SVG stage uses `y`-down coordinates (`cy = -bounds.y`) while Manim world space is `y`-up:
+2. **`frontend/src/components/Stage/schematic/ShapeLayer.tsx`**: Add an SVG branch alongside `if (obj.type === "circle")` inside `ShapeLayer`'s object render loop. Note that the SVG stage uses `y`-down coordinates (`cy = -b.y`) while Manim world space is `y`-up:
 
 ```tsx
 if (obj.type === "star") {
@@ -262,7 +262,7 @@ if (obj.type === "star") {
           cy={cy}
           r={outerR + 0.12}
           fill="none"
-          stroke="#38BDF8"
+          stroke="#A89CFF"
           strokeWidth={isSelected ? 0.036 : 0.022}
           strokeDasharray="0.14 0.09"
           opacity={isSelected ? 0.95 : 0.55}

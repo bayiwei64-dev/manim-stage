@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -16,12 +17,44 @@ def is_ascii_path(path: Path | str) -> bool:
     return str(path).isascii()
 
 
+def _is_writable_dir(target: Path) -> bool:
+    """Return True if target (or its existing parent directory) allows creating a temporary file."""
+    if target.exists():
+        if not target.is_dir():
+            return False
+        probe_dir = target
+    elif target.parent.is_dir():
+        probe_dir = target.parent
+    else:
+        return False
+
+    try:
+        with tempfile.TemporaryFile(dir=probe_dir):
+            return True
+    except OSError:
+        return False
+
+
+def resolve_windows_public_ascii_dir(dirname: str) -> Path | None:
+    """Probe a writable pure-ASCII ``%PUBLIC%\\<dirname>`` fallback path on Windows."""
+    public_dir = os.environ.get("PUBLIC", "").strip()
+    if not public_dir:
+        return None
+    candidate = (Path(public_dir) / dirname).resolve()
+    if not is_ascii_path(candidate):
+        return None
+    if _is_writable_dir(candidate):
+        return candidate
+    return None
+
+
 def resolve_tinytex_dir() -> Path:
     """Resolve a pure-ASCII local directory for managed TinyTeX installation.
 
     Priority order:
     1. ``MANIM_STAGE_TINYTEX_DIR`` environment variable (if set and non-empty).
-    2. Windows: ``%LOCALAPPDATA%\\manim-stage\\tinytex`` if ASCII, else ``C:\\manim_stage_tinytex``.
+    2. Windows: ``%LOCALAPPDATA%\\manim-stage\\tinytex`` if ASCII, else writable ASCII
+       ``%PUBLIC%\\manim_stage_tinytex``, else ``C:\\manim_stage_tinytex``.
     3. Unix: ``~/.local/share/manim-stage/tinytex`` if ASCII, else ``/tmp/manim-stage-tinytex``.
     """
     env_override = os.environ.get("MANIM_STAGE_TINYTEX_DIR", "").strip()
@@ -34,6 +67,9 @@ def resolve_tinytex_dir() -> Path:
             candidate = (Path(local_app_data) / "manim-stage" / "tinytex").resolve()
             if is_ascii_path(candidate):
                 return candidate
+        public_fallback = resolve_windows_public_ascii_dir("manim_stage_tinytex")
+        if public_fallback is not None:
+            return public_fallback
         return Path("C:/manim_stage_tinytex")
 
     candidate = (Path.home() / ".local" / "share" / "manim-stage" / "tinytex").resolve()

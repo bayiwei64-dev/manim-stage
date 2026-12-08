@@ -19,6 +19,7 @@ from app.main import create_app
 from app.services.env_doctor import EnvDoctor
 from app.services.tinytex_installer import (
     MANIM_LATEX_PACKAGES,
+    TINYTEX_RELEASE_BASE,
     TinyTexInstaller,
     resolve_tinytex_download_url,
     safe_extract_tar,
@@ -102,14 +103,76 @@ def _wait_for_state(
 
 def test_resolve_tinytex_download_url_per_platform(monkeypatch) -> None:
     monkeypatch.delenv("MANIM_STAGE_TINYTEX_URL", raising=False)
-    assert resolve_tinytex_download_url("Windows").endswith("/TinyTeX-1.zip")
-    assert resolve_tinytex_download_url("Darwin").endswith("/TinyTeX-1.tgz")
-    assert resolve_tinytex_download_url("Linux").endswith("/TinyTeX-1.tar.gz")
+    assert (
+        TINYTEX_RELEASE_BASE
+        == "https://github.com/rstudio/tinytex-releases/releases/download/daily"
+    )
+    assert resolve_tinytex_download_url("Windows") == f"{TINYTEX_RELEASE_BASE}/TinyTeX.zip"
+    assert resolve_tinytex_download_url("win32") == f"{TINYTEX_RELEASE_BASE}/TinyTeX.zip"
+    assert (
+        resolve_tinytex_download_url("Darwin") == f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-darwin.tar.xz"
+    )
+    assert (
+        resolve_tinytex_download_url("macos") == f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-darwin.tar.xz"
+    )
+    assert (
+        resolve_tinytex_download_url("Linux", "x86_64")
+        == f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-linux-x86_64.tar.xz"
+    )
+    assert (
+        resolve_tinytex_download_url("Linux", "amd64")
+        == f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-linux-x86_64.tar.xz"
+    )
+    assert (
+        resolve_tinytex_download_url("Linux", "aarch64")
+        == f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-linux-arm64.tar.xz"
+    )
+    assert (
+        resolve_tinytex_download_url("Linux", "arm64")
+        == f"{TINYTEX_RELEASE_BASE}/TinyTeX-1-linux-arm64.tar.xz"
+    )
 
     monkeypatch.setenv("MANIM_STAGE_TINYTEX_URL", "https://mirror.example.com/TinyTeX-custom.zip")
     assert (
         resolve_tinytex_download_url("Windows") == "https://mirror.example.com/TinyTeX-custom.zip"
     )
+
+
+def test_safe_extract_tar_supports_tar_xz(tmp_path: Path) -> None:
+    archive = tmp_path / "TinyTeX-1-linux-x86_64.tar.xz"
+    with tarfile.open(archive, "w:xz") as tf:
+        for rel_path, content in (
+            (".TinyTeX/bin/x86_64-linux/pdflatex", b"fake-pdflatex"),
+            (".TinyTeX/bin/x86_64-linux/dvisvgm", b"fake-dvisvgm"),
+            (".TinyTeX/bin/x86_64-linux/tlmgr", b"#!/bin/sh\n"),
+        ):
+            info = tarfile.TarInfo(name=rel_path)
+            info.size = len(content)
+            tf.addfile(info, io.BytesIO(content))
+
+    dest = tmp_path / "xz_out"
+    progress_calls: list[tuple[int, int]] = []
+    safe_extract_tar(
+        archive, dest, on_progress=lambda done, total: progress_calls.append((done, total))
+    )
+
+    assert (
+        dest / ".TinyTeX" / "bin" / "x86_64-linux" / "pdflatex"
+    ).read_bytes() == b"fake-pdflatex"
+    assert (dest / ".TinyTeX" / "bin" / "x86_64-linux" / "dvisvgm").read_bytes() == b"fake-dvisvgm"
+    assert (dest / ".TinyTeX" / "bin" / "x86_64-linux" / "tlmgr").is_file()
+    assert progress_calls[-1] == (3, 3)
+
+    bad_xz = tmp_path / "evil.tar.xz"
+    with tarfile.open(bad_xz, "w:xz") as tf:
+        info = tarfile.TarInfo(name="../escape_xz.txt")
+        data = b"pwned"
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+
+    with pytest.raises(ValueError):
+        safe_extract_tar(bad_xz, tmp_path / "xz_evil_out")
+    assert not (tmp_path / "escape_xz.txt").exists()
 
 
 def test_safe_extract_rejects_zip_slip_and_tar_slip(tmp_path: Path) -> None:
@@ -186,7 +249,7 @@ def test_tinytex_install_api_success_and_env_doctor_refresh(monkeypatch, tmp_pat
     recorded_cmds: list[list[str]] = []
 
     def _fake_download(url: str, dest: Path, cancel_event: threading.Event, on_progress) -> None:
-        assert url.endswith("/TinyTeX-1.zip")
+        assert url.endswith("/TinyTeX.zip")
         _build_fake_tinytex_zip(dest)
         size = dest.stat().st_size
         on_progress(size // 2, size)

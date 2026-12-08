@@ -524,7 +524,10 @@ export const EnvDoctorModal: React.FC = () => {
               <Button
                 variant="danger"
                 size="sm"
-                disabled={clearingCache || cacheStats.count === 0}
+                disabled={
+                  clearingCache ||
+                  (cacheStats.count === 0 && cacheStats.totalBytes === 0)
+                }
                 loading={clearingCache}
                 icon={<Trash2 className="w-3.5 h-3.5" />}
                 onClick={() => void handleClearCache()}
