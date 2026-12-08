@@ -26,6 +26,7 @@ def test_resolve_work_dir_skips_non_ascii_localappdata(monkeypatch, tmp_path: Pa
     monkeypatch.delenv("MANIM_STAGE_WORKDIR", raising=False)
     monkeypatch.delenv("MANIM_STUDIO_WORKDIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\中文用户\AppData\Local")
+    monkeypatch.setenv("XDG_CACHE_HOME", "/home/中文用户/.cache")
     ascii_temp = tmp_path / "ascii_temp"
     ascii_temp.mkdir()
     monkeypatch.setattr(config.tempfile, "gettempdir", lambda: str(ascii_temp))
@@ -43,6 +44,7 @@ def test_resolve_work_dir_prefers_writable_public_before_root_fallback(
     monkeypatch.delenv("MANIM_STAGE_WORKDIR", raising=False)
     monkeypatch.delenv("MANIM_STUDIO_WORKDIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\张三\AppData\Local")
+    monkeypatch.setenv("XDG_CACHE_HOME", "/home/张三/.cache")
     monkeypatch.setattr(config.tempfile, "gettempdir", lambda: r"C:\Users\张三\Temp")
 
     public_dir = tmp_path / "public_ascii"
@@ -70,6 +72,7 @@ def test_resolve_work_dir_falls_back_when_all_user_dirs_non_ascii_and_public_unu
     monkeypatch.delenv("MANIM_STAGE_WORKDIR", raising=False)
     monkeypatch.delenv("MANIM_STUDIO_WORKDIR", raising=False)
     monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\张三\AppData\Local")
+    monkeypatch.setenv("XDG_CACHE_HOME", "/home/张三/.cache")
     monkeypatch.setattr(config.tempfile, "gettempdir", lambda: r"C:\Users\张三\Temp")
 
     # Non-ASCII PUBLIC is skipped
