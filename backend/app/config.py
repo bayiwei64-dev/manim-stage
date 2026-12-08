@@ -21,6 +21,9 @@ DEFAULT_ALLOWED_ORIGINS: list[str] = [
     "http://127.0.0.1:5173",
     "http://localhost:5173",
     "http://[::1]:5173",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "tauri://localhost",
 ]
 
 # Backwards-compatible alias
@@ -142,8 +145,21 @@ GIF_FPS_CAPS: dict[QualityName, int] = {
 
 
 def get_allowed_origins() -> list[str]:
-    """Return strict localhost CORS/Origin allowlist plus optional MANIM_STAGE_ALLOWED_ORIGINS."""
+    """Return strict localhost + Tauri desktop CORS/Origin allowlist plus dynamic port & extra origins."""
     origins: list[str] = list(DEFAULT_ALLOWED_ORIGINS)
+
+    port_raw = os.environ.get("MANIM_STAGE_PORT", "").strip()
+    if port_raw.isdigit():
+        port_num = int(port_raw)
+        if 1 <= port_num <= 65535:
+            for dynamic_origin in (
+                f"http://127.0.0.1:{port_num}",
+                f"http://localhost:{port_num}",
+                f"http://[::1]:{port_num}",
+            ):
+                if dynamic_origin not in origins:
+                    origins.append(dynamic_origin)
+
     extra_raw = os.environ.get("MANIM_STAGE_ALLOWED_ORIGINS", "").strip()
     if extra_raw:
         for item in extra_raw.split(","):
@@ -247,6 +263,108 @@ def resolve_work_dir() -> Path:
     return Path("/tmp/manim-stage-work")
 
 
+def resolve_tinytex_dir() -> Path:
+    """Resolve a pure-ASCII local directory for managed TinyTeX installation.
+
+    Priority order:
+    1. ``MANIM_STAGE_TINYTEX_DIR`` environment variable (if set and non-empty).
+    2. Windows: ``%LOCALAPPDATA%\\manim-stage\\tinytex`` if purely ASCII, else ``C:\\manim_stage_tinytex``.
+    3. Unix: ``~/.local/share/manim-stage/tinytex`` if purely ASCII, else ``/tmp/manim-stage-tinytex``.
+    """
+    env_override = os.environ.get("MANIM_STAGE_TINYTEX_DIR", "").strip()
+    if env_override:
+        return Path(env_override).expanduser().resolve()
+
+    if os.name == "nt":
+        local_app_data = os.environ.get("LOCALAPPDATA", "").strip()
+        if local_app_data:
+            candidate = (Path(local_app_data) / "manim-stage" / "tinytex").resolve()
+            if is_ascii_path(candidate):
+                return candidate
+        return Path("C:/manim_stage_tinytex")
+
+    candidate = (Path.home() / ".local" / "share" / "manim-stage" / "tinytex").resolve()
+    if is_ascii_path(candidate):
+        return candidate
+    return Path("/tmp/manim-stage-tinytex")
+
+
+def discover_managed_tinytex_bin_dirs(tinytex_dir: Path | None = None) -> list[str]:
+    """Discover executable bin directories inside the managed TinyTeX installation."""
+    root = (tinytex_dir or resolve_tinytex_dir()).resolve()
+    bin_root = root / "bin"
+    if not bin_root.is_dir():
+        return []
+
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add(path: Path) -> None:
+        if not path.is_dir():
+            return
+        resolved = str(path.resolve())
+        norm = os.path.normcase(os.path.normpath(resolved))
+        if norm not in seen:
+            seen.add(norm)
+            found.append(resolved)
+
+    for preferred in ("windows", "win32"):
+        _add(bin_root / preferred)
+
+    try:
+        for child in sorted(bin_root.iterdir(), key=lambda p: p.name.lower()):
+            if child.is_dir():
+                _add(child)
+    except OSError:
+        pass
+
+    return found
+
+
+def _discover_bundled_ffmpeg_dirs() -> list[str]:
+    """Discover bundled FFmpeg directories with highest priority for standalone desktop packaging."""
+    candidates: list[Path] = []
+
+    env_ffmpeg = os.environ.get("MANIM_STAGE_FFMPEG_DIR", "").strip()
+    if env_ffmpeg:
+        ffmpeg_path = Path(env_ffmpeg).expanduser()
+        candidates.append(ffmpeg_path)
+        candidates.append(ffmpeg_path / "bin")
+
+    env_resource = os.environ.get("MANIM_STAGE_RESOURCE_DIR", "").strip()
+    if env_resource:
+        res_root = Path(env_resource).expanduser()
+        candidates.extend(
+            [
+                res_root / "runtime" / "ffmpeg" / "bin",
+                res_root / "ffmpeg" / "bin",
+                res_root / "ffmpeg",
+            ]
+        )
+
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates.append(exe_dir / "ffmpeg" / "bin")
+    if exe_dir.parent != exe_dir:
+        candidates.append(exe_dir.parent / "ffmpeg" / "bin")
+    if len(exe_dir.parents) >= 2:
+        candidates.append(exe_dir.parents[1] / "ffmpeg" / "bin")
+
+    found: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            if not candidate.is_dir():
+                continue
+            resolved = str(candidate.resolve())
+        except OSError:
+            continue
+        norm = os.path.normcase(os.path.normpath(resolved))
+        if norm not in seen:
+            seen.add(norm)
+            found.append(resolved)
+    return found
+
+
 def resolve_static_dir(explicit: Path | None = None) -> Path | None:
     """Resolve built SPA directory containing index.html in strict priority order.
 
@@ -265,7 +383,8 @@ def resolve_static_dir(explicit: Path | None = None) -> Path | None:
 
     app_dir = Path(__file__).resolve().parent
     candidates.append(app_dir / "static")
-    candidates.append(app_dir.parents[1] / "frontend" / "dist")
+    if len(app_dir.parents) >= 2:
+        candidates.append(app_dir.parents[1] / "frontend" / "dist")
 
     for candidate in candidates:
         if (candidate / "index.html").is_file():
@@ -437,13 +556,20 @@ def _discover_unix_tool_dirs() -> list[str]:
 
 
 def build_augmented_path(base_path: str | None = None) -> str:
-    """Build an augmented PATH that discovers venv scripts, WinGet FFmpeg, and MiKTeX/TeX Live."""
+    """Build an augmented PATH prioritizing bundled FFmpeg, Python, managed TinyTeX, and system tools."""
     raw_base = os.environ.get("PATH", "") if base_path is None else base_path
     base_entries = [p for p in raw_base.split(os.pathsep) if p.strip()]
 
     python_bin_dir = str(Path(sys.executable).resolve().parent)
 
-    priority_dirs: list[str] = [python_bin_dir]
+    priority_dirs: list[str] = []
+    # (a) Bundled FFmpeg directories (highest priority for standalone desktop builds)
+    priority_dirs.extend(_discover_bundled_ffmpeg_dirs())
+    # (b) Current Python executable directory
+    priority_dirs.append(python_bin_dir)
+    # (c) Managed TinyTeX bin directories
+    priority_dirs.extend(discover_managed_tinytex_bin_dirs())
+    # (d) Existing system / WinGet / Homebrew discovery
     if sys.platform == "win32":
         priority_dirs.extend(_discover_windows_tool_dirs())
         extra_dirs = _read_windows_registry_path()

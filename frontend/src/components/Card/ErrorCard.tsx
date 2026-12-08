@@ -4,6 +4,7 @@ import {
   Check,
   Copy,
   Crosshair,
+  Download,
   Terminal,
   Wrench,
 } from "lucide-react";
@@ -61,11 +62,19 @@ export const ErrorCard: React.FC<ErrorCardProps> = ({
   className,
 }) => {
   const { t } = useI18n();
+  const isPlayground = useWorkbenchStore((s) => s.isPlayground);
+  const envReport = useWorkbenchStore((s) => s.envReport);
   const setShowLogDrawer = useWorkbenchStore((s) => s.setShowLogDrawer);
   const setEnvModalOpen = useWorkbenchStore((s) => s.setEnvModalOpen);
   const showToast = useWorkbenchStore((s) => s.showToast);
 
   const [copied, setCopied] = useState(false);
+  const showTinyTexInstallCta = Boolean(
+    !isPlayground &&
+      error.category === "latex" &&
+      envReport &&
+      !envReport.readyForLatex
+  );
 
   const titleKey = CATEGORY_TITLE_KEYS[error.category] ?? "errorCardTitleUnknown";
   const whereText =
@@ -124,9 +133,26 @@ export const ErrorCard: React.FC<ErrorCardProps> = ({
 
       {/* Primary Action */}
       <div className="space-y-2 pt-0.5">
+        {showTinyTexInstallCta && (
+          <div className="rounded-ms-sm border border-primary-ring/80 bg-primary-25 p-2.5 space-y-2">
+            <p className="text-[12px] text-primary-700 leading-relaxed">
+              {t("errorCardTinytexHint")}
+            </p>
+            <Button
+              variant="primary"
+              size="sm"
+              fullWidth
+              onClick={() => setEnvModalOpen(true, "tinytex-install")}
+              icon={<Download className="w-3.5 h-3.5" />}
+            >
+              {t("errorCardTinytexBtn")}
+            </Button>
+          </div>
+        )}
+
         {(canLocateNode || hasLineNumber) && (
           <Button
-            variant="primary"
+            variant={showTinyTexInstallCta ? "soft" : "primary"}
             size="md"
             onClick={onLocate}
             icon={<Crosshair className="w-4 h-4" />}

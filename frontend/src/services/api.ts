@@ -4,7 +4,230 @@ import { t, type Language } from "../i18n/messages";
 export type OutputFormat = "mp4" | "gif" | "webm" | "png";
 export type ToolStatus = "ok" | "missing" | "warning" | "na";
 
+interface TauriInternals {
+  invoke?: <T = unknown>(
+    cmd: string,
+    args?: Record<string, unknown>
+  ) => Promise<T>;
+}
+
+declare global {
+  interface Window {
+    __TAURI_INTERNALS__?: TauriInternals;
+    __MANIM_STAGE_DESKTOP__?: boolean;
+    __MANIM_STAGE_API_BASE__?: string;
+  }
+}
+
 let currentApiLang: Language = "en";
+let apiBaseUrl = "";
+
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "");
+}
+
+function parsePortFromUrl(url: string): number {
+  try {
+    const parsed = new URL(url);
+    if (parsed.port) {
+      const p = Number(parsed.port);
+      if (Number.isFinite(p) && p > 0) return p;
+    }
+    return parsed.protocol === "https:" ? 443 : 80;
+  } catch {
+    return 0;
+  }
+}
+
+export function isDesktopApp(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(window.__TAURI_INTERNALS__ || window.__MANIM_STAGE_DESKTOP__);
+}
+
+export function setApiBaseUrl(url: string): void {
+  apiBaseUrl = normalizeBaseUrl(url);
+}
+
+export function getApiBaseUrl(): string {
+  return apiBaseUrl;
+}
+
+/**
+ * Resolves a relative API/media path against the active desktop backend base URL.
+ * - Leaves absolute `http://`, `https://`, `blob:`, `data:`, `tauri:`, and protocol-relative `//` URLs untouched.
+ * - When `apiBaseUrl` is empty (web dev, CLI, Playground), returns `path` unchanged.
+ */
+export function resolveApiUrl(path: string): string {
+  if (!path) return path;
+  if (/^(https?:\/\/|blob:|data:|tauri:)/i.test(path) || path.startsWith("//")) {
+    return path;
+  }
+  if (!apiBaseUrl) {
+    return path;
+  }
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  return `${apiBaseUrl}${normalizedPath}`;
+}
+
+export interface DesktopBackendInfo {
+  baseUrl: string;
+  port: number;
+  ready: boolean;
+  error: string | null;
+}
+
+export interface InitDesktopBackendOptions {
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  onProgress?: (info: DesktopBackendInfo) => void;
+}
+
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function checkBackendHealth(
+  baseUrlOverride?: string,
+  timeoutMs = 2500
+): Promise<boolean> {
+  const base =
+    baseUrlOverride !== undefined ? normalizeBaseUrl(baseUrlOverride) : apiBaseUrl;
+  const healthUrl = base ? `${base}/api/health` : "/api/health";
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer =
+    controller && timeoutMs > 0
+      ? setTimeout(() => controller.abort(), timeoutMs)
+      : null;
+
+  try {
+    const res = await fetch(healthUrl, {
+      method: "GET",
+      headers: buildApiHeaders(),
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    if (!res.ok) return false;
+    const contentType = res.headers.get("content-type") ?? "";
+    if (contentType.toLowerCase().includes("application/json")) {
+      const data = (await res.json()) as { status?: string };
+      return data?.status === "ok" || data?.status === undefined;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Discovers and awaits readiness of the local Python backend when running inside
+ * the Tauri v2 desktop shell. Returns immediately in web/CLI/Playground modes
+ * or when `window.__MANIM_STAGE_API_BASE__` is injected.
+ */
+export async function initDesktopBackend(
+  options: InitDesktopBackendOptions = {}
+): Promise<DesktopBackendInfo> {
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const pollIntervalMs = options.pollIntervalMs ?? 250;
+
+  if (typeof window !== "undefined") {
+    const injected = window.__MANIM_STAGE_API_BASE__;
+    if (typeof injected === "string" && injected.trim().length > 0) {
+      const baseUrl = normalizeBaseUrl(injected);
+      setApiBaseUrl(baseUrl);
+      const info: DesktopBackendInfo = {
+        baseUrl,
+        port: parsePortFromUrl(baseUrl),
+        ready: true,
+        error: null,
+      };
+      options.onProgress?.(info);
+      return info;
+    }
+  }
+
+  const invoke =
+    typeof window !== "undefined"
+      ? window.__TAURI_INTERNALS__?.invoke
+      : undefined;
+
+  if (typeof invoke !== "function") {
+    return {
+      baseUrl: apiBaseUrl,
+      port: apiBaseUrl ? parsePortFromUrl(apiBaseUrl) : 0,
+      ready: true,
+      error: null,
+    };
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  let lastInfo: DesktopBackendInfo | null = null;
+  let lastError: string | null = null;
+
+  while (Date.now() <= deadline) {
+    try {
+      const raw = await invoke<
+        Partial<DesktopBackendInfo> & { base_url?: string }
+      >("get_backend_info");
+
+      const port = Number(raw?.port ?? 0) || 0;
+      const rawBase =
+        typeof raw?.baseUrl === "string" && raw.baseUrl.trim()
+          ? raw.baseUrl
+          : typeof raw?.base_url === "string" && raw.base_url.trim()
+          ? raw.base_url
+          : port > 0
+          ? `http://127.0.0.1:${port}`
+          : "";
+      const baseUrl = normalizeBaseUrl(rawBase);
+
+      const info: DesktopBackendInfo = {
+        baseUrl,
+        port: port || (baseUrl ? parsePortFromUrl(baseUrl) : 0),
+        ready: Boolean(raw?.ready),
+        error:
+          typeof raw?.error === "string" && raw.error.trim().length > 0
+            ? raw.error.trim()
+            : null,
+      };
+      lastInfo = info;
+      if (baseUrl) {
+        setApiBaseUrl(baseUrl);
+      }
+      options.onProgress?.(info);
+
+      if (info.error) {
+        return { ...info, ready: false };
+      }
+
+      if (info.ready && info.baseUrl) {
+        const healthy = await checkBackendHealth(info.baseUrl, 2500);
+        if (healthy) {
+          return info;
+        }
+        lastError = "Local backend reported ready, waiting for /api/health...";
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+
+    if (Date.now() + pollIntervalMs > deadline) {
+      break;
+    }
+    await sleepMs(pollIntervalMs);
+  }
+
+  return {
+    baseUrl: lastInfo?.baseUrl ?? apiBaseUrl,
+    port: lastInfo?.port ?? 0,
+    ready: false,
+    error:
+      lastInfo?.error ??
+      lastError ??
+      "Timed out waiting for local ManimStage engine to start.",
+  };
+}
 
 export function setApiLanguage(lang: Language): void {
   currentApiLang = lang;
@@ -143,6 +366,24 @@ export interface ClearCacheResponse {
   freedBytes: number;
 }
 
+export type TinyTexInstallState =
+  | "idle"
+  | "downloading"
+  | "extracting"
+  | "configuring"
+  | "installed"
+  | "error";
+
+export interface TinyTexStatus {
+  state: TinyTexInstallState;
+  progress: number;
+  stage: string;
+  message: string;
+  installDir: string;
+  installed: boolean;
+  error: string | null;
+}
+
 export type SubmitRenderResult =
   | { ok: true; data: RenderResponse }
   | { ok: false; error: RenderError };
@@ -157,6 +398,7 @@ export interface RenderStreamHandlers {
 }
 
 function makeOfflineError(lang: Language, raw: unknown): RenderError {
+  const endpoint = apiBaseUrl || "http://127.0.0.1:8765";
   const detail =
     raw instanceof Error
       ? raw.message
@@ -171,8 +413,8 @@ function makeOfflineError(lang: Language, raw: unknown): RenderError {
     detail,
     suggestion:
       lang === "zh"
-        ? "请确认本地 FastAPI 渲染服务已在 http://127.0.0.1:8765 启动（可运行 start.bat / scripts/dev.sh 或 manim-stage）。"
-        : "Start the local ManimStage backend at http://127.0.0.1:8765 (run `manim-stage`, `start.bat`, or `./scripts/dev.sh`).",
+        ? `请确认本地 FastAPI 渲染服务已在 ${endpoint} 启动（可运行 start.bat / scripts/dev.sh 或 manim-stage）。`
+        : `Start the local ManimStage backend at ${endpoint} (run \`manim-stage\`, \`start.bat\`, or \`./scripts/dev.sh\`).`,
     rawLog: detail,
   };
 }
@@ -196,7 +438,7 @@ export async function fetchEnvStatus(
   refresh = false,
   lang: Language = currentApiLang
 ): Promise<EnvFetchResult> {
-  const url = refresh ? "/api/env?refresh=true" : "/api/env";
+  const url = resolveApiUrl(refresh ? "/api/env?refresh=true" : "/api/env");
   try {
     const res = await fetch(url, {
       method: "GET",
@@ -226,7 +468,7 @@ export async function recheckEnvStatus(
   lang: Language = currentApiLang
 ): Promise<EnvFetchResult> {
   try {
-    const res = await fetch("/api/env/recheck", {
+    const res = await fetch(resolveApiUrl("/api/env/recheck"), {
       method: "POST",
       headers: buildApiHeaders(lang),
     });
@@ -250,10 +492,97 @@ export async function recheckEnvStatus(
   }
 }
 
+const VALID_TINYTEX_STATES = new Set<TinyTexInstallState>([
+  "idle",
+  "downloading",
+  "extracting",
+  "configuring",
+  "installed",
+  "error",
+]);
+
+function normalizeTinyTexStatus(data: unknown): TinyTexStatus {
+  const obj =
+    typeof data === "object" && data !== null
+      ? (data as Record<string, unknown>)
+      : {};
+  const rawState = typeof obj.state === "string" ? obj.state : "idle";
+  const state: TinyTexInstallState = VALID_TINYTEX_STATES.has(
+    rawState as TinyTexInstallState
+  )
+    ? (rawState as TinyTexInstallState)
+    : "idle";
+  const rawProgress = Number(obj.progress ?? 0);
+  const progress = Number.isFinite(rawProgress)
+    ? Math.max(0, Math.min(100, rawProgress))
+    : 0;
+  return {
+    state,
+    progress,
+    stage: typeof obj.stage === "string" ? obj.stage : "",
+    message: typeof obj.message === "string" ? obj.message : "",
+    installDir: typeof obj.installDir === "string" ? obj.installDir : "",
+    installed: Boolean(obj.installed || state === "installed"),
+    error:
+      typeof obj.error === "string" && obj.error.length > 0 ? obj.error : null,
+  };
+}
+
+export function isTinyTexInstalling(state: TinyTexInstallState): boolean {
+  return (
+    state === "downloading" ||
+    state === "extracting" ||
+    state === "configuring"
+  );
+}
+
+export async function fetchTinyTexStatus(
+  lang: Language = currentApiLang
+): Promise<TinyTexStatus> {
+  const res = await fetch(resolveApiUrl("/api/env/tinytex/status"), {
+    method: "GET",
+    headers: buildApiHeaders(lang),
+  });
+  if (!res.ok) {
+    throw new Error(`TinyTeX status error (${res.status})`);
+  }
+  const data: unknown = await res.json();
+  return normalizeTinyTexStatus(data);
+}
+
+export async function startTinyTexInstall(
+  lang: Language = currentApiLang
+): Promise<TinyTexStatus> {
+  const res = await fetch(resolveApiUrl("/api/env/tinytex/install"), {
+    method: "POST",
+    headers: buildApiHeaders(lang),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(text || `TinyTeX install error (${res.status})`);
+  }
+  const data: unknown = await res.json();
+  return normalizeTinyTexStatus(data);
+}
+
+export async function cancelTinyTexInstall(
+  lang: Language = currentApiLang
+): Promise<TinyTexStatus> {
+  const res = await fetch(resolveApiUrl("/api/env/tinytex/install"), {
+    method: "DELETE",
+    headers: buildApiHeaders(lang),
+  });
+  if (!res.ok) {
+    throw new Error(`TinyTeX cancel error (${res.status})`);
+  }
+  const data: unknown = await res.json();
+  return normalizeTinyTexStatus(data);
+}
+
 export async function getCacheStats(
   lang: Language = currentApiLang
 ): Promise<CacheStatsResponse> {
-  const res = await fetch("/api/media/cache/stats", {
+  const res = await fetch(resolveApiUrl("/api/media/cache/stats"), {
     method: "GET",
     headers: buildApiHeaders(lang),
   });
@@ -266,7 +595,7 @@ export async function getCacheStats(
 export async function clearRenderCache(
   lang: Language = currentApiLang
 ): Promise<ClearCacheResponse> {
-  const res = await fetch("/api/media/cache", {
+  const res = await fetch(resolveApiUrl("/api/media/cache"), {
     method: "DELETE",
     headers: buildApiHeaders(lang),
   });
@@ -281,7 +610,7 @@ export async function submitRender(
   lang: Language = currentApiLang
 ): Promise<SubmitRenderResult> {
   try {
-    const res = await fetch("/api/render", {
+    const res = await fetch(resolveApiUrl("/api/render"), {
       method: "POST",
       headers: buildApiHeaders(lang, {
         "Content-Type": "application/json",
@@ -298,7 +627,16 @@ export async function submitRender(
     }
 
     if (res.ok && json) {
-      return { ok: true, data: json as unknown as RenderResponse };
+      const parsed = json as unknown as RenderResponse;
+      return {
+        ok: true,
+        data: {
+          ...parsed,
+          videoUrl: parsed.videoUrl
+            ? resolveApiUrl(parsed.videoUrl)
+            : parsed.videoUrl,
+        },
+      };
     }
 
     if (json && typeof json.error === "object" && json.error !== null) {
@@ -344,7 +682,7 @@ export async function cancelRender(
   lang: Language = currentApiLang
 ): Promise<void> {
   try {
-    await fetch(`/api/render/${encodeURIComponent(jobId)}`, {
+    await fetch(resolveApiUrl(`/api/render/${encodeURIComponent(jobId)}`), {
       method: "DELETE",
       headers: buildApiHeaders(lang),
     });
@@ -358,7 +696,9 @@ export function subscribeRenderEvents(
   handlers: RenderStreamHandlers,
   lang: Language = currentApiLang
 ): () => void {
-  const es = new EventSource(`/api/render/${encodeURIComponent(jobId)}/events`);
+  const es = new EventSource(
+    resolveApiUrl(`/api/render/${encodeURIComponent(jobId)}/events`)
+  );
   let finished = false;
 
   const closeSafely = () => {
@@ -389,7 +729,12 @@ export function subscribeRenderEvents(
   es.addEventListener("done", (evt) => {
     const data = parseEvent<RenderDoneEvent>(evt);
     closeSafely();
-    if (data) handlers.onDone?.(data);
+    if (data) {
+      handlers.onDone?.({
+        ...data,
+        videoUrl: data.videoUrl ? resolveApiUrl(data.videoUrl) : data.videoUrl,
+      });
+    }
   });
 
   es.addEventListener("error", (evt) => {
@@ -445,7 +790,8 @@ export function detectExtensionFromUrl(mediaUrl: string, fallback: OutputFormat 
 }
 
 export function buildDownloadMediaUrl(mediaUrl: string, filename: string): string {
-  const urlExt = detectExtensionFromUrl(mediaUrl, "mp4");
+  const resolvedUrl = resolveApiUrl(mediaUrl);
+  const urlExt = detectExtensionFromUrl(resolvedUrl, "mp4");
   const lowerFile = filename.toLowerCase();
   const ext =
     lowerFile.endsWith(".webm")
@@ -461,8 +807,8 @@ export function buildDownloadMediaUrl(mediaUrl: string, filename: string): strin
   const safeName = lowerFile.endsWith(ext)
     ? filename
     : `${filename.replace(/\.(mp4|gif|webm|png)$/i, "")}${ext}`;
-  const sep = mediaUrl.includes("?") ? "&" : "?";
-  return `${mediaUrl}${sep}download=1&filename=${encodeURIComponent(safeName)}`;
+  const sep = resolvedUrl.includes("?") ? "&" : "?";
+  return `${resolvedUrl}${sep}download=1&filename=${encodeURIComponent(safeName)}`;
 }
 
 export function triggerMediaDownload(mediaUrl: string, filename: string): void {

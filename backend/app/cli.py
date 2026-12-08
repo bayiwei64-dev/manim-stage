@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import threading
 import time
 import urllib.error
@@ -64,6 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
+    os.environ["MANIM_STAGE_PORT"] = str(args.port)
     application = create_app(static_dir=args.static_dir)
 
     if not args.no_browser:

@@ -180,6 +180,11 @@ class EnvDoctor:
         self._lock = threading.Lock()
         self._snapshot: _ProbeSnapshot | None = None
 
+    def clear_cache(self) -> None:
+        """Clear cached environment snapshot so the next check probes fresh tool paths."""
+        with self._lock:
+            self._snapshot = None
+
     def check(self, refresh: bool = False, lang: Lang = DEFAULT_LANG) -> EnvCheckResponse:
         with self._lock:
             snapshot = self._snapshot

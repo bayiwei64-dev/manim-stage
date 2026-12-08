@@ -22,7 +22,12 @@ def test_health_docs_and_cors(tmp_path: Path) -> None:
     with TestClient(app) as client:
         res = client.get("/api/health")
         assert res.status_code == 200
-        assert res.json() == {"ok": True, "version": "2.2.0", "name": "ManimStage"}
+        assert res.json() == {
+            "status": "ok",
+            "ok": True,
+            "version": "2.2.0",
+            "name": "ManimStage",
+        }
 
         docs_redirect = client.get("/docs", follow_redirects=False)
         assert docs_redirect.status_code in (302, 307)
@@ -31,8 +36,14 @@ def test_health_docs_and_cors(tmp_path: Path) -> None:
         assert docs_page.status_code == 200
         assert "Swagger UI" in docs_page.text
 
-        # Allowed localhost origins (:5173 and :8765)
-        for origin in ("http://localhost:5173", "http://127.0.0.1:8765"):
+        # Allowed localhost and Tauri v2 desktop origins
+        for origin in (
+            "http://localhost:5173",
+            "http://127.0.0.1:8765",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "tauri://localhost",
+        ):
             cors_ok = client.options(
                 "/api/render",
                 headers={

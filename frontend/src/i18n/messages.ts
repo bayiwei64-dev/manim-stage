@@ -757,6 +757,42 @@ export const MESSAGES = {
     scToggleDrawer: "Toggle drawer",
     scSave: "Save",
     scMoveShot: "Move shot",
+
+    // Desktop Startup Splash
+    desktopSplashSubtitle: "Visual Manim CE Animation Studio",
+    desktopSplashStarting: "Starting local Manim engine…",
+    desktopSplashConnecting: "Connecting to local render server…",
+    desktopSplashReady: "Engine ready — opening workbench…",
+    desktopSplashErrorTitle: "Could not start local Manim engine",
+    desktopSplashErrorHint:
+      "Check that your security software did not block the bundled Python runtime, then click Retry.",
+    desktopSplashRetry: "Retry startup",
+
+    // One-Click TinyTeX Installer
+    tinytexCardTitle: "One-Click Install Math Engine (TinyTeX)",
+    tinytexCardDesc:
+      "Silently downloads a lightweight LaTeX distribution (~100 MB) with all Manim formula packages into an isolated local folder — no manual setup needed.",
+    tinytexInstallBtn: "One-Click Install Math Engine (TinyTeX)",
+    tinytexRetryBtn: "Retry Installation",
+    tinytexCancelBtn: "Cancel",
+    tinytexCancelling: "Cancelling…",
+    tinytexInstallPath: "Install folder:",
+    tinytexStageDownloading: "Downloading TinyTeX",
+    tinytexStageExtracting: "Extracting files",
+    tinytexStageConfiguring: "Installing Manim LaTeX packages",
+    tinytexInstalledTitle: "Math Engine (TinyTeX) Installed!",
+    tinytexInstalledDesc:
+      "LaTeX and dvisvgm are ready. You can now render MathTex formulas and derivation animations.",
+    tinytexInstalledToast:
+      "Math engine (TinyTeX) installed — LaTeX formulas are ready!",
+    tinytexCancelledToast: "TinyTeX installation cancelled",
+    tinytexStartFailedToast: "Could not start TinyTeX installation: {error}",
+    tinytexBannerNote:
+      "Live preview works via KaTeX, but rendering LaTeX formulas into video needs the TinyTeX math engine.",
+    tinytexBannerBtn: "One-Click Install TinyTeX",
+    errorCardTinytexHint:
+      "The local LaTeX math engine (TinyTeX) is not installed yet. Install it in one click to render math formulas.",
+    errorCardTinytexBtn: "One-Click Install Math Engine (TinyTeX)",
   },
   zh: {
     // Brand & TopBar
@@ -1469,6 +1505,42 @@ export const MESSAGES = {
     scToggleDrawer: "收起或展开侧栏",
     scSave: "保存",
     scMoveShot: "移动这一幕",
+
+    // Desktop Startup Splash
+    desktopSplashSubtitle: "可视化 Manim CE 数学动画工作台",
+    desktopSplashStarting: "正在启动本地 Manim 渲染引擎…",
+    desktopSplashConnecting: "正在连接本地渲染服务…",
+    desktopSplashReady: "引擎已就绪，正在进入工作台…",
+    desktopSplashErrorTitle: "无法启动本地 Manim 渲染引擎",
+    desktopSplashErrorHint:
+      "请确认安全软件未拦截内置 Python 运行环境，然后点击下方重试按钮。",
+    desktopSplashRetry: "重试启动",
+
+    // One-Click TinyTeX Installer
+    tinytexCardTitle: "一键安装数学公式组件 (TinyTeX)",
+    tinytexCardDesc:
+      "静默下载轻量级 LaTeX 发行版（约 100 MB）并自动补齐 Manim 所需宏包到独立纯 ASCII 目录，全程无需手动配置。",
+    tinytexInstallBtn: "一键安装数学公式组件 (TinyTeX)",
+    tinytexRetryBtn: "重新安装",
+    tinytexCancelBtn: "取消安装",
+    tinytexCancelling: "正在取消…",
+    tinytexInstallPath: "安装目录：",
+    tinytexStageDownloading: "正在下载 TinyTeX",
+    tinytexStageExtracting: "正在解压组件",
+    tinytexStageConfiguring: "正在配置 Manim 数学宏包",
+    tinytexInstalledTitle: "数学公式组件 (TinyTeX) 已安装完成！",
+    tinytexInstalledDesc:
+      "LaTeX 与 dvisvgm 已就绪，现在可以顺畅渲染所有数学公式与公式推导动画。",
+    tinytexInstalledToast:
+      "数学公式组件 (TinyTeX) 安装完成，现在可以渲染 LaTeX 公式了！",
+    tinytexCancelledToast: "已取消 TinyTeX 安装",
+    tinytexStartFailedToast: "启动 TinyTeX 安装失败：{error}",
+    tinytexBannerNote:
+      "KaTeX 实时预览可正常使用，但渲染数学公式视频需要安装 TinyTeX 公式组件。",
+    tinytexBannerBtn: "一键安装 TinyTeX",
+    errorCardTinytexHint:
+      "尚未安装本地数学公式组件 (TinyTeX)，点击下方按钮即可全自动一键安装并启用公式渲染。",
+    errorCardTinytexBtn: "一键安装数学公式组件 (TinyTeX)",
   },
 } as const;
 

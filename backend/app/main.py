@@ -28,6 +28,7 @@ from app.routers import render as render_router
 from app.security import HostAllowlistMiddleware, WriteApiGuardMiddleware
 from app.services.env_doctor import EnvDoctor
 from app.services.render_manager import RenderManager
+from app.services.tinytex_installer import TinyTexInstaller
 
 
 def create_app(
@@ -35,6 +36,7 @@ def create_app(
     env_doctor: EnvDoctor | None = None,
     render_manager: RenderManager | None = None,
     static_dir: Path | None = None,
+    tinytex_installer: TinyTexInstaller | None = None,
 ) -> FastAPI:
     """Create and wire a configured FastAPI application instance."""
     resolved_dirs = work_dirs or ensure_work_dirs()
@@ -43,6 +45,7 @@ def create_app(
         work_dirs=resolved_dirs,
         env_doctor=resolved_doctor,
     )
+    resolved_tinytex = tinytex_installer or TinyTexInstaller(env_doctor=resolved_doctor)
 
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
@@ -50,6 +53,7 @@ def create_app(
         try:
             yield
         finally:
+            application.state.tinytex_installer.shutdown()
             application.state.render_manager.shutdown()
 
     application = FastAPI(
@@ -63,6 +67,7 @@ def create_app(
     application.state.work_dirs = resolved_dirs
     application.state.env_doctor = resolved_doctor
     application.state.render_manager = resolved_manager
+    application.state.tinytex_installer = resolved_tinytex
 
     # Middleware order (Starlette runs last-added outermost):
     # HostAllowlistMiddleware (outermost) -> CORSMiddleware -> WriteApiGuardMiddleware (innermost)
@@ -110,7 +115,7 @@ def create_app(
 
     @application.get("/api/health", tags=["health"])
     def health_check() -> dict[str, Any]:
-        return {"ok": True, "version": APP_VERSION, "name": APP_NAME}
+        return {"status": "ok", "ok": True, "version": APP_VERSION, "name": APP_NAME}
 
     application.include_router(env_router.router)
     application.include_router(render_router.router)

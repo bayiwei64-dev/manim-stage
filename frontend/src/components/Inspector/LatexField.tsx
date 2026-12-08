@@ -1,8 +1,9 @@
 import React, { useMemo, useRef } from "react";
 import katex from "katex";
-import { AlertTriangle, Sparkles } from "lucide-react";
+import { AlertTriangle, Download, Sparkles } from "lucide-react";
 import { LATEX_SNIPPETS } from "../../core";
 import { getLocalizedLatexSnippet, useI18n } from "../../i18n";
+import { useWorkbenchStore } from "../../store/useWorkbenchStore";
 
 export interface LatexFieldProps {
   value: string;
@@ -24,8 +25,14 @@ export const LatexField: React.FC<LatexFieldProps> = ({
   inputRef,
 }) => {
   const { lang, t } = useI18n();
+  const isPlayground = useWorkbenchStore((s) => s.isPlayground);
+  const envReport = useWorkbenchStore((s) => s.envReport);
+  const setEnvModalOpen = useWorkbenchStore((s) => s.setEnvModalOpen);
   const internalRef = useRef<HTMLTextAreaElement | null>(null);
   const textareaRef = inputRef ?? internalRef;
+  const showTinyTexBanner = Boolean(
+    !isPlayground && envReport && !envReport.readyForLatex
+  );
 
   const rendered = useMemo(() => {
     const trimmed = value.trim();
@@ -139,6 +146,25 @@ export const LatexField: React.FC<LatexFieldProps> = ({
           </div>
         )}
       </div>
+
+      {/* One-Click TinyTeX banner when local backend lacks LaTeX */}
+      {showTinyTexBanner && (
+        <div className="rounded-ms-sm border border-primary-ring/80 bg-primary-25 px-2.5 py-2 flex flex-col gap-1.5">
+          <p className="text-[11.5px] text-primary-700 leading-snug">
+            {t("tinytexBannerNote")}
+          </p>
+          <div>
+            <button
+              type="button"
+              onClick={() => setEnvModalOpen(true, "tinytex-install")}
+              className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-[9px] bg-ms-cta text-white text-[11.5px] font-bold shadow-sm hover:brightness-105 active:scale-[0.985] transition-all"
+            >
+              <Download className="w-3.5 h-3.5 shrink-0" />
+              <span>{t("tinytexBannerBtn")}</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

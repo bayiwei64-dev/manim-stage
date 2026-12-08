@@ -141,3 +141,65 @@ def test_build_subprocess_env_sets_utf8_and_deduplicates_path() -> None:
     parts = augmented.split(os.pathsep)
     norm_parts = [os.path.normcase(os.path.normpath(p)) for p in parts]
     assert len(norm_parts) == len(set(norm_parts))
+
+
+def test_allowed_origins_include_tauri_and_dynamic_port(monkeypatch) -> None:
+    monkeypatch.setenv("MANIM_STAGE_PORT", "19432")
+    origins = config.get_allowed_origins()
+    assert "http://tauri.localhost" in origins
+    assert "https://tauri.localhost" in origins
+    assert "tauri://localhost" in origins
+    assert "http://127.0.0.1:19432" in origins
+    assert "http://localhost:19432" in origins
+    assert "http://[::1]:19432" in origins
+
+
+def test_resolve_tinytex_dir_override_and_non_ascii_fallback(monkeypatch, tmp_path: Path) -> None:
+    custom = tmp_path / "custom_tinytex"
+    monkeypatch.setenv("MANIM_STAGE_TINYTEX_DIR", str(custom))
+    assert config.resolve_tinytex_dir() == custom.resolve()
+
+    monkeypatch.delenv("MANIM_STAGE_TINYTEX_DIR", raising=False)
+    if os.name == "nt":
+        ascii_lad = tmp_path / "ascii_lad"
+        ascii_lad.mkdir()
+        monkeypatch.setenv("LOCALAPPDATA", str(ascii_lad))
+        if config.is_ascii_path(ascii_lad):
+            assert config.resolve_tinytex_dir() == (ascii_lad / "manim-stage" / "tinytex").resolve()
+
+        monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\中文用户\AppData\Local")
+        fallback = config.resolve_tinytex_dir()
+        assert config.is_ascii_path(fallback)
+        assert fallback == Path("C:/manim_stage_tinytex")
+
+
+def test_build_augmented_path_prioritizes_bundled_ffmpeg_python_and_tinytex(
+    monkeypatch, tmp_path: Path
+) -> None:
+    ffmpeg_env_dir = tmp_path / "env_ffmpeg_bin"
+    ffmpeg_env_dir.mkdir()
+    res_dir = tmp_path / "resources"
+    res_ffmpeg_dir = res_dir / "runtime" / "ffmpeg" / "bin"
+    res_ffmpeg_dir.mkdir(parents=True)
+    tinytex_root = tmp_path / "tinytex_home"
+    tinytex_bin = tinytex_root / "bin" / "windows"
+    tinytex_bin.mkdir(parents=True)
+    system_dir = tmp_path / "sys_tools"
+    system_dir.mkdir()
+
+    monkeypatch.setenv("MANIM_STAGE_FFMPEG_DIR", str(ffmpeg_env_dir))
+    monkeypatch.setenv("MANIM_STAGE_RESOURCE_DIR", str(res_dir))
+    monkeypatch.setenv("MANIM_STAGE_TINYTEX_DIR", str(tinytex_root))
+
+    augmented = config.build_augmented_path(str(system_dir))
+    norm_parts = [os.path.normcase(os.path.normpath(p)) for p in augmented.split(os.pathsep)]
+
+    idx_env_ffmpeg = norm_parts.index(os.path.normcase(os.path.normpath(str(ffmpeg_env_dir.resolve()))))
+    idx_res_ffmpeg = norm_parts.index(os.path.normcase(os.path.normpath(str(res_ffmpeg_dir.resolve()))))
+    idx_python = norm_parts.index(
+        os.path.normcase(os.path.normpath(str(Path(config.sys.executable).resolve().parent)))
+    )
+    idx_tinytex = norm_parts.index(os.path.normcase(os.path.normpath(str(tinytex_bin.resolve()))))
+    idx_system = norm_parts.index(os.path.normcase(os.path.normpath(str(system_dir.resolve()))))
+
+    assert idx_env_ffmpeg < idx_res_ffmpeg < idx_python < idx_tinytex < idx_system

@@ -9,7 +9,8 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-83C167.svg)](backend/pyproject.toml)
 [![Manim CE v0.18–v0.22](https://img.shields.io/badge/Manim%20CE-v0.18%E2%80%93v0.22-FACC15.svg)](https://www.manim.community/)
 
-- **Try Online Playground**: `https://<owner>.github.io/manim-stage/` *(replace `<owner>` with your GitHub username/org after enabling GitHub Pages — the Playground runs 100% client-side in your browser for visual editing, live KaTeX preview, and `.py` codegen with zero backend required; local video rendering runs via `manim-stage`)*.
+- **Desktop App (Zero Setup)**: Download the standalone installer for **Windows (`.exe`)**, **macOS (`.dmg`)**, or **Linux (`.AppImage`)** from [GitHub Releases](../../releases) — bundles Python 3.12, Manim CE, and FFmpeg out of the box, with optional one-click **TinyTeX** installation inside the app for `MathTex` formulas.
+- **Try Online Playground**: `https://<owner>.github.io/manim-stage/` *(replace `<owner>` with your GitHub username/org after enabling GitHub Pages — the Playground runs 100% client-side in your browser for visual editing, live KaTeX preview, and `.py` codegen with zero backend required; local video rendering runs via the Desktop App or `manim-stage` CLI)*.
 
 ![ManimStage Workbench](docs/assets/workbench-en.png)
 
@@ -148,7 +149,21 @@ All 8 templates include both pure-ASCII English overlays and Chinese variants:
 
 ## Quick Start
 
-### Prerequisites
+### Option 0: Standalone Desktop App (Recommended — Zero Setup)
+
+Download the prebuilt installer from **[GitHub Releases](../../releases)**:
+
+- **Windows**: `ManimStage_*_x64-setup.exe` (NSIS installer, no admin privileges required)
+- **macOS (Apple Silicon)**: `ManimStage_*_aarch64.dmg`
+- **Linux**: `ManimStage_*_amd64.AppImage`
+
+Everything needed for local video rendering (**Python 3.12**, **Manim Community Edition**, and **FFmpeg**) is bundled inside the app—no terminal, no `pip`, and no system PATH configuration required.
+
+- **Windows SmartScreen Note**: Because open-source releases are currently unsigned, Windows Defender SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway** to proceed.
+- **Optional LaTeX / `MathTex` Formulas (TinyTeX)**: To keep the installer compact, LaTeX is not bundled upfront. All non-LaTeX scenes (`Text`, shapes, `Axes`, plots, `ValueTracker`) render immediately; whenever you want `MathTex` rendering, open **Env Doctor** (or click the prompt inside the formula inspector) and use **One-Click Install Math Engine (TinyTeX)** to download and configure TinyTeX automatically on demand.
+- **Building the Windows Installer Locally**: With Rust (`x86_64-pc-windows-msvc`), Node.js 20+, and Python 3.12 installed, run `.\scripts\build_desktop.ps1`.
+
+### Prerequisites (Source / CLI Mode)
 
 - **Python 3.11+** (`requires-python >= 3.11`)
 - **Manim Community Edition (`v0.18–v0.22`)** (installed automatically by `pip install -e backend`)

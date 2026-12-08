@@ -92,7 +92,7 @@ export type PreferredExportFormat =
   | "png_t";
 export type SaveStatus = "idle" | "saving" | "saved" | "error";
 export type CoachStage = "none" | "pickBlock" | "openStep2" | "render" | "done";
-export type EnvModalFocus = "cache" | null;
+export type EnvModalFocus = "cache" | "tinytex" | "tinytex-install" | null;
 
 const VALID_COACH_STAGES = new Set<CoachStage>([
   "none",

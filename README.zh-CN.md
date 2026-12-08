@@ -9,7 +9,8 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-83C167.svg)](backend/pyproject.toml)
 [![Manim CE v0.18–v0.22](https://img.shields.io/badge/Manim%20CE-v0.18%E2%80%93v0.22-FACC15.svg)](https://www.manim.community/)
 
-- **在线体验 Playground**：`https://<owner>.github.io/manim-stage/` *（启用 GitHub Pages 后将 `<owner>` 替换为你的 GitHub 用户名/组织名——Playground 100% 在浏览器端纯前端运行，无需后端即可可视化编排、实时 KaTeX 预览并生成 `.py` 源码；本地视频渲染通过 `manim-stage` CLI 完成）*。
+- **独立桌面版（开箱即用，零环境配置）**：前往 [GitHub Releases](../../releases) 下载 **Windows (`.exe`)**、**macOS (`.dmg`)** 或 **Linux (`.AppImage`)** 安装包——内置完整 Python 3.12、Manim CE 与 FFmpeg 运行时，需要 `MathTex` 公式时可在应用内一键按需安装 **TinyTeX**。
+- **在线体验 Playground**：`https://<owner>.github.io/manim-stage/` *（启用 GitHub Pages 后将 `<owner>` 替换为你的 GitHub 用户名/组织名——Playground 100% 在浏览器端纯前端运行，无需后端即可可视化编排、实时 KaTeX 预览并生成 `.py` 源码；本地视频渲染可通过桌面版或 `manim-stage` CLI 完成）*。
 
 ![ManimStage 工作台总览](docs/assets/workbench-en.png)
 
@@ -148,7 +149,21 @@ manim -qh sine_derivative.py SineDerivativeScene
 
 ## 快速开始
 
-### 环境前置要求
+### 方式零：独立桌面安装包（推荐 · 开箱即用）
+
+直接前往 **[GitHub Releases](../../releases)** 下载对应系统的安装包：
+
+- **Windows**：`ManimStage_*_x64-setup.exe`（NSIS 安装程序，无需管理员权限）
+- **macOS（Apple Silicon）**：`ManimStage_*_aarch64.dmg`
+- **Linux**：`ManimStage_*_amd64.AppImage`
+
+桌面版已完整内嵌 **Python 3.12**、**Manim Community Edition** 与 **FFmpeg**，双击安装即可在本地渲染 MP4 / GIF / 透明 WebM / PNG，无需手动配置命令行、Python 或环境变量。
+
+- **Windows SmartScreen 提示说明**：由于开源社区安装包暂未购买商业代码签名证书，Windows 首次运行时可能弹出「Windows 已保护你的电脑」提示。点击 **更多信息 → 仍要运行** 即可正常安装与启动。
+- **按需一键安装数学公式引擎（TinyTeX）**：为控制安装包体积，桌面版默认不捆绑体积庞大的 LaTeX 发行版。普通文本、几何图形、函数曲线与动态微积分模板均可立即可用；当需要渲染 `MathTex` 数学公式时，在应用内打开 **环境体检**（或点击公式编辑器中的提示按钮），点击 **一键安装数学公式组件 (TinyTeX)** 即可自动静默下载并配置完成。
+- **本地自行打包 Windows 安装包**：安装 Rust（`x86_64-pc-windows-msvc`）、Node.js 20+ 与 Python 3.12 后，在仓库根目录执行 `.\scripts\build_desktop.ps1` 即可生成 `.exe` 安装包。
+
+### 环境前置要求（源码 / CLI 运行模式）
 
 - **Python 3.11+**（`requires-python >= 3.11`）
 - **Manim Community Edition（`v0.18–v0.22`）**（执行 `pip install -e backend` 时会自动安装）

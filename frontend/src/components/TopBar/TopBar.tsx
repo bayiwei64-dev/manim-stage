@@ -270,7 +270,10 @@ export const TopBar: React.FC<TopBarProps> = ({
             if (envStatus.targetModal === "playground") {
               setPlaygroundModalOpen(true);
             } else {
-              setEnvModalOpen(true);
+              setEnvModalOpen(
+                true,
+                envStatus.kind === "no_latex" ? "tinytex" : null
+              );
             }
           }}
           className={`h-8 px-2.5 rounded-full text-[12px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${envStatus.chipClass}`}

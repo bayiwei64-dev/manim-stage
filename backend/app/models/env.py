@@ -40,3 +40,25 @@ class EnvCheckResponse(BaseModel):
     workDirAsciiOk: bool
     platform: str
     tools: EnvToolsMap
+
+
+TinyTexState = Literal[
+    "idle",
+    "downloading",
+    "extracting",
+    "configuring",
+    "installed",
+    "error",
+]
+
+
+class TinyTexStatusResponse(BaseModel):
+    """Status payload for GET/POST/DELETE /api/env/tinytex/* endpoints."""
+
+    state: TinyTexState
+    progress: int
+    stage: str
+    message: str
+    installDir: str
+    installed: bool
+    error: str | None = None

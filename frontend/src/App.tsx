@@ -13,7 +13,9 @@ import { useBreakpoint } from "./hooks/useBreakpoint";
 import { useFlowStep } from "./hooks/useFlowStep";
 import { useSceneStore } from "./store/useSceneStore";
 import { useWorkbenchStore } from "./store/useWorkbenchStore";
+import { initDesktopBackend, isDesktopApp } from "./services/api";
 import { AppShell } from "./components/Shell/AppShell";
+import { DesktopSplash } from "./components/Shell/DesktopSplash";
 import { TopBar } from "./components/TopBar/TopBar";
 import { StepBar } from "./components/StepBar/StepBar";
 import { IconRail } from "./components/Rail/IconRail";
@@ -51,6 +53,16 @@ export const App: React.FC = () => {
   const deleteObject = useSceneStore((s) => s.deleteObject);
 
   const isPlayground = useWorkbenchStore((s) => s.isPlayground);
+  const isBuildPlayground = useWorkbenchStore((s) => s.isBuildPlayground);
+  const isDesktopMode = !isBuildPlayground && isDesktopApp();
+  const [desktopPhase, setDesktopPhase] = useState<
+    "booting" | "ready" | "error"
+  >(isDesktopMode ? "booting" : "ready");
+  const [desktopError, setDesktopError] = useState<string | null>(null);
+  const [desktopStatusKey, setDesktopStatusKey] = useState<
+    "starting" | "connecting" | "ready"
+  >("starting");
+  const [desktopBootAttempt, setDesktopBootAttempt] = useState(0);
   const activeStep = useWorkbenchStore((s) => s.activeStep);
   const setActiveStep = useWorkbenchStore((s) => s.setActiveStep);
   const toggleDrawerCollapsed = useWorkbenchStore(
@@ -178,15 +190,49 @@ export const App: React.FC = () => {
     setCustomStoryboardHeight(null);
   }, []);
 
+  // Tauri v2 desktop backend discovery & readiness gate (never runs in web/CLI/Playground)
+  useEffect(() => {
+    if (!isDesktopMode) return;
+    let cancelled = false;
+    setDesktopPhase("booting");
+    setDesktopError(null);
+    setDesktopStatusKey("starting");
+
+    void initDesktopBackend({
+      timeoutMs: 30_000,
+      pollIntervalMs: 250,
+      onProgress: (info) => {
+        if (cancelled) return;
+        if (info.baseUrl) {
+          setDesktopStatusKey("connecting");
+        }
+      },
+    }).then((info) => {
+      if (cancelled) return;
+      if (info.ready && !info.error) {
+        setDesktopStatusKey("ready");
+        setDesktopPhase("ready");
+      } else {
+        setDesktopError(info.error || "Unknown startup error");
+        setDesktopPhase("error");
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktopMode, desktopBootAttempt]);
+
   // Startup initialization (§6 #53)
   useEffect(() => {
+    if (desktopPhase !== "ready") return;
     void checkEnv({ autoOpenOnMissing: true });
     const initialObjects = useSceneStore.getState().document.objects;
     if (initialObjects.length > 0) {
       selectObject(initialObjects[0].id);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [desktopPhase]);
 
   // Unified guarded render / export trigger (§5.5 & §5.24)
   const handleTriggerRender = useCallback(
@@ -491,6 +537,23 @@ export const App: React.FC = () => {
     lang,
     t,
   ]);
+
+  if (isDesktopMode && desktopPhase !== "ready") {
+    const splashStatus =
+      desktopStatusKey === "connecting"
+        ? t("desktopSplashConnecting")
+        : desktopStatusKey === "ready"
+        ? t("desktopSplashReady")
+        : t("desktopSplashStarting");
+    return (
+      <DesktopSplash
+        phase={desktopPhase}
+        statusMessage={splashStatus}
+        error={desktopError}
+        onRetry={() => setDesktopBootAttempt((n) => n + 1)}
+      />
+    );
+  }
 
   return (
     <>
